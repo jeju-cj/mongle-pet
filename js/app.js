@@ -11,11 +11,47 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const won = n => Number(n).toLocaleString('ko-KR');
 const native = window.MonglePet || null; // Android bridge (APK only)
+// swipe an overlay away in any of the given directions ('up', 'down', 'left', 'right'); a short touch stays a tap
+function swipeAway(el, dirs, onClose, canStart = () => true) {
+  let sx = 0, sy = 0, on = false, live = false, t0 = 0;
+  const begin = (x, y, tgt) => { if (!canStart(tgt)) return; sx = x; sy = y; on = true; live = false; t0 = performance.now(); };
+  const moveTo = (x, y, ev) => {
+    if (!on) return;
+    let dx = x - sx, dy = y - sy;
+    if (!live) {
+      if (Math.hypot(dx, dy) < 10) return;
+      const horiz = Math.abs(dx) > Math.abs(dy);
+      const dir = horiz ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+      if (!dirs.includes(dir)) { on = false; return; }
+      live = horiz ? 'x' : 'y'; el.classList.add('swiping'); el.classList.remove('snapback');
+    }
+    if (live === 'x') { if (!dirs.includes('left')) dx = Math.max(0, dx); if (!dirs.includes('right')) dx = Math.min(0, dx); el.style.transform = `translateX(${dx}px)`; el.style.opacity = String(1 - Math.min(0.7, Math.abs(dx) / 300)); }
+    else { if (!dirs.includes('up')) dy = Math.max(0, dy); if (!dirs.includes('down')) dy = Math.min(0, dy); el.style.transform = `translateY(${dy}px)`; el.style.opacity = String(1 - Math.min(0.7, Math.abs(dy) / 240)); }
+    if (ev && ev.cancelable) ev.preventDefault();
+  };
+  const finish = (x, y) => {
+    if (!on) return; on = false;
+    if (!live) return;
+    el.classList.remove('swiping');
+    const d = live === 'x' ? Math.abs(x - sx) : Math.abs(y - sy), v = d / Math.max(1, performance.now() - t0);
+    el.dataset.swiped = '1'; setTimeout(() => { delete el.dataset.swiped; }, 50);
+    if (d > 70 || (v > 0.5 && d > 25)) { W.buzz(6); el.style.transform = ''; el.style.opacity = ''; onClose(); }
+    else { el.classList.add('snapback'); el.style.transform = ''; el.style.opacity = ''; }
+    live = false;
+  };
+  let lx = 0, ly = 0;
+  el.addEventListener('touchstart', e => { const t = e.touches[0]; lx = t.clientX; ly = t.clientY; begin(lx, ly, e.target); }, { passive: true });
+  el.addEventListener('touchmove', e => { const t = e.touches[0]; lx = t.clientX; ly = t.clientY; moveTo(lx, ly, e); }, { passive: false });
+  el.addEventListener('touchend', () => finish(lx, ly)); el.addEventListener('touchcancel', () => finish(lx, ly));
+  el.addEventListener('click', e => { if (el.dataset.swiped) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
 let G = load();
 const persist = (now) => save(G, now);
 
 // ---------- feedback helpers ----------
 let toastT = 0;
+$('toast').onclick = () => { $('toast').hidden = true; };
+$('modal').addEventListener('click', e => { if (e.target.id === 'modal' && $('modal-card').querySelector('#ph-close')) $('modal').hidden = true; });
 function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2200); }
 function coinFx(n) {
   showCoins();
@@ -452,6 +488,7 @@ $('mission-chip').onclick = () => { W.audio(); toggleQuest(); };
 
 // ---------- quest panel: what to do now, what you can do ----------
 let questOpen = false, questSeen = '';
+swipeAway($('quest'), ['up', 'left', 'right'], () => toggleQuest(false), () => $('quest').scrollTop < 2);
 function toggleQuest(force) {
   questOpen = force ?? !questOpen;
   $('quest').hidden = !questOpen; $('mission-chip').setAttribute('aria-expanded', questOpen);
@@ -493,7 +530,7 @@ function renderQuest() {
   const p = G.pet;
   const row = (i, t, h, extra, cls, k) => `<button class="qi ${cls || ''}" data-q="${k}"><i>${i}</i><span>${esc(t)}<small>${esc(h)}</small></span>${extra ? `<em>${extra}</em>` : ''}</button>`;
   const acts = [];
-  let html = '';
+  let html = `<div class="qhead"><h4>할 일</h4><button class="tx" id="q-x" aria-label="할 일 닫기">✕</button></div>`;
   if (q.nb) html += `<p class="qn">${esc(josa(p.name, '은', '는'))} 갓난아기라 하루 대부분 자요. 젖병을 주고 하루 일과를 ${toStage()}번 더 보내면 아기가 돼서 같이 놀 수 있어요.</p>`;
   if (q.tut.length) { html += `<h4>처음 해 보기 (${q.tutTotal - q.tutLeft}/${q.tutTotal})</h4>`; q.tut.forEach(x => { acts.push(x.go); html += row('★', x.t, x.h, '', '', acts.length - 1); }); }
   if (q.now.length) { html += '<h4>지금 하면 좋아요</h4>'; q.now.forEach(x => { acts.push(x.go); html += row('!', x.t, x.h, '', '', acts.length - 1); }); }
@@ -503,6 +540,7 @@ function renderQuest() {
   const el = $('quest'); el.innerHTML = html;
   el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { W.buzz(6); acts[+b.dataset.q](); });
   el.querySelector('#q-help').onclick = () => { toggleQuest(false); howTo(); };
+  el.querySelector('#q-x').onclick = () => toggleQuest(false);
 }
 // ---------- the pet asks for what it needs ("밥 주세요") ----------
 let askNow = null, askT = 0;
@@ -552,7 +590,8 @@ function showTip(icon, text, go, btn = '해 보기', ms = 7000) {
   clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, ms);
 }
 function hideTip() { const el = $('tip'); if (el.hidden) return; el.classList.add('out'); setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 300); }
-$('tip').onclick = () => { const go = tipNow; tipNow = null; hideTip(); if (go) go(); };
+$('tip').onclick = e => { if (e.target.id === 'tip-x') { tipNow = null; hideTip(); return; } const go = tipNow; tipNow = null; hideTip(); if (go) go(); };
+swipeAway($('tip'), ['up', 'left', 'right'], () => { tipNow = null; clearTimeout(tipTimer); $('tip').hidden = true; });
 const seenTip = id => (G.firsts['tip_' + id] ? true : (G.firsts['tip_' + id] = Date.now(), false));
 // the next thing to learn, in order; null when the basics are done
 function nextGuide() {
@@ -633,6 +672,10 @@ function startGestures() {
 }
 $('gesture-end').onclick = () => { gestureOn = false; $('gesture').hidden = true; };
 const stageEl = $('stage');
+stageEl.addEventListener('pointerdown', e => {
+  if (questOpen && !$('quest').contains(e.target) && e.target.id !== 'mission-chip') toggleQuest(false);
+  if (e.target.id === 'c' && sheetName && sheetName !== 'deco' && !gestureOn) closeSheet();
+}, true);
 stageEl.addEventListener('pointerdown', e => { if (!gestureOn) return; gPts = [[e.clientX, e.clientY]]; gStart = performance.now(); }, true);
 stageEl.addEventListener('pointermove', e => {
   if (!gestureOn || !gPts.length) return;
