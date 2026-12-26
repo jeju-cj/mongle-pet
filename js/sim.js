@@ -43,11 +43,20 @@ export function newDay(S) {
   S.day.streak = S.day.lastLogin === yd ? S.day.streak + 1 : 1;
   S.day.lastLogin = d; S.day.date = d; S.day.turns = 0; S.day.slots = [null, null, null];
   S.day.widget = 0; S.day.minigame = 0; S.day.finds = 0; S.day.done = [];
-  const pool = MISSIONS.map(m => m[0]).filter(m => S.yardOwned || m !== 'yard');
-  S.day.missions = shuffle(pool).slice(0, 3);
+  S.day.missions = shuffle(missionPool(S)).slice(0, 3);
   const gift = S.day.streak % 7 === 0 ? 200 : 50;
   S.coins += gift;
   return { gift, streak: S.day.streak };
+}
+const NEWBORN_CANT = ['train', 'brush', 'play', 'water', 'yard'];
+function missionPool(S) {
+  const nb = S.pet && stageIndex(S.pet.week) === 0;
+  return MISSIONS.map(m => m[0]).filter(m => (S.yardOwned || m !== 'yard') && !(nb && NEWBORN_CANT.includes(m)));
+}
+// swap out today's missions the pet can't do yet (e.g. a newborn can't train)
+export function fixMissions(S) {
+  const pool = missionPool(S).filter(m => !S.day.missions.includes(m));
+  S.day.missions = S.day.missions.map(m => (missionPool(S).includes(m) || S.day.done.includes(m)) ? m : (pool.splice(Math.floor(Math.random() * pool.length), 1)[0] || m));
 }
 export function mission(S, id) {
   if (!S.day.missions.includes(id) || S.day.done.includes(id)) return 0;

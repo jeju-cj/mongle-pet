@@ -283,6 +283,12 @@ canvas.addEventListener('pointerdown', e => {
     if (mk && !(act && (act.kind === 'bath' || act.kind === 'brush'))) { cleanMark(mk); return; }
     const h = hitPet();
     if (h && act && (act.kind === 'bath' || act.kind === 'brush')) { drag = { kind: 'rub', x: e.clientX, y: e.clientY }; rubAt(h.point); return; }
+    if (h && (ai.mode === 'sleep' || pet.newborn) && !act) { // asleep: explain instead of waking
+      drag = { kind: 'pet', x: e.clientX, y: e.clientY, part: h.part, acc: 0, asleep: true };
+      say(pet.newborn ? '쿨쿨… (갓난아기는 하루 대부분 자요)' : '쿨쿨… 지금은 잘 시간이에요');
+      H0.onHint?.(pet.newborn ? 'newborn' : 'sleep');
+      return;
+    }
     if (h) {
       drag = { kind: 'pet', x: e.clientX, y: e.clientY, part: h.part, acc: 0 };
       if (ai.mode === 'trick' && ai.trick === 'sulk') { ai.trick = null; ai.mode = 'idle'; ai.t = 2; happyT = 1.5; say('…헤헤, 다시 좋아'); }
@@ -290,7 +296,7 @@ canvas.addEventListener('pointerdown', e => {
       if (h.part !== 'head') {
         const now = performance.now(); taps = taps.filter(x => now - x < 1500); taps.push(now);
         if (ai.mode === 'trick' && ai.trick === 'belly') { ai.t = Math.max(ai.t, 2.5); happyT = 1; buzz(8); burst(h.point, heartTex, 2, 0.7, 0.2); addMood(0.06); if (Math.random() < 0.4) pet.cat ? sfx.purr() : sfx.pop(); }
-        else if (taps.length >= 3 && !pet.newborn) { taps = []; trick('belly', 4); buzz([10, 30, 10]); }
+        else if (taps.length >= 3 && !pet.newborn) { taps = []; trick('belly', 4); buzz([10, 30, 10]); H0.onBelly?.(); }
         else { jumpT = 1; sfx.boop(); buzz(12); burst(h.point, starTex, 4, 0.8, 0.16); addMood(0.04); }
       }
       return;
@@ -323,7 +329,7 @@ canvas.addEventListener('pointermove', e => {
       drag.acc += Math.hypot(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY;
       happyT = Math.max(happyT, 0.6); wagBoost = 1; attendT = 3;
       if (drag.acc > 70) {
-        drag.acc = 0; buzz(6); addMood(0.035);
+        drag.acc = 0; buzz(6); addMood(0.035); H0.onRub?.();
         burst(h.point.clone().add(new THREE.Vector3(0, 0.15, 0)), heartTex, 1, 0.6, 0.2);
         if (Math.random() < 0.25) pet.cat ? sfx.purr() : sfx.pop();
       }
