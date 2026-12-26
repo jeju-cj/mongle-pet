@@ -225,6 +225,14 @@ export function contestReward(S, place) {
   S.contest.lastSeason = S.pet.week;
   return { coins, up, tier: TIERS[S.contest.tier] };
 }
+// which careers the pet leans toward right now (so players see their choices shaping the future)
+export function endingLeads(S, n = 3) {
+  const p = S.pet;
+  const st = { ...p.stats, rest: Math.min(100, (p.restCount || 0) * 1.4 * 52 / totalTurns(p)), bond: p.hidden.bond };
+  return ENDINGS.filter(e => (!e.sp || e.sp === p.sp) && !e.hidden && (!e.req || e.req(p, S)))
+    .map(e => { let sc = 0, w = 0; for (const [k, v] of Object.entries(e.w)) { sc += (st[k] || 0) * v; w += v; } return [e.name, sc / w]; })
+    .sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
+}
 export function pickEnding(S) {
   const p = S.pet;
   const st = { ...p.stats, rest: Math.min(100, (p.restCount || 0) * 1.4 * 52 / totalTurns(p)), bond: p.hidden.bond };

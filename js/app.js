@@ -351,6 +351,7 @@ function moreHtml() {
     const hearts = '♥'.repeat(Math.max(1, Math.round(p.hidden.bond / 20)));
     const fav = Object.entries(p.prefs.play).filter(([k]) => !k.startsWith('g_')).sort((a, b) => b[1] - a[1])[0];
     inner = cal + `<div class="bars">${bars}</div><p class="label">성격: ${esc(tr)} · 유대감 ${hearts} · 체형 ${p.hidden.weight > 0.65 ? '통통' : p.hidden.weight < 0.35 ? '날씬' : '보통'}${fav ? ` · 좋아하는 일: ${esc(ACTS.find(a => a.id === fav[0])?.name || '')}` : ''}</p>
+      <p class="label">지금 가까운 진로: ${esc(sim.endingLeads(G).join(' · '))} (어떤 일과를 하느냐에 따라 바뀌어요)</p>
       <p class="label">대회 ${TIERS[G.contest.tier]} · 우승 ${G.contest.wins}번 · 연속 접속 ${G.day.streak}일</p>`;
   }
   if (moreTab === 'sns') inner = snsHtml();
