@@ -55,6 +55,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-o
 .round:active{transform:translateY(3px);box-shadow:0 1px 0 var(--acc-d)}
 #btn-place{background:var(--mint);box-shadow:0 4px 0 #1f7468,0 6px 14px #0002}
 .bubble{position:absolute;left:50%;top:22%;transform:translateX(-50%);background:#fff;border-radius:18px;padding:8px 14px;font-size:20px;box-shadow:0 6px 18px #0002;animation:pop .35s cubic-bezier(.3,1.6,.5,1);white-space:nowrap;pointer-events:none}
+.bubble.ask{pointer-events:auto;border:3px solid #ffd27a;padding:8px 14px 8px 16px;cursor:pointer}
+.bubble.ask::after{content:'톡!';margin-left:8px;font-size:13px;color:#fff;background:var(--acc);border-radius:10px;padding:2px 7px;vertical-align:middle}
 @keyframes pop{from{transform:translateX(-50%) scale(.4)}to{transform:translateX(-50%) scale(1)}}
 .toast{position:absolute;left:50%;bottom:80px;transform:translateX(-50%);background:#3a2a24ee;color:#fff;border-radius:14px;padding:8px 14px;font-size:15px;max-width:86%;text-align:center;animation:pop .3s}
 .stage.flash::after{content:"";position:absolute;inset:0;background:#fff;animation:fl .25s ease-out forwards}

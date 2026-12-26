@@ -360,11 +360,14 @@ function addMood(v) {
   H0.onMood?.(mood);
 }
 let sayTimer = 0;
-function say(t) {
+function say(t, ms = 1700, asking = false) {
   const b = document.getElementById('bubble'); b.textContent = t; b.hidden = false;
+  b.classList.toggle('ask', asking);
   b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
-  clearTimeout(sayTimer); sayTimer = setTimeout(() => { b.hidden = true; }, 1700);
+  clearTimeout(sayTimer); sayTimer = setTimeout(() => { b.hidden = true; b.classList.remove('ask'); }, ms);
 }
+// the pet asks for something; the bubble can be tapped
+export function ask(t) { say(t, 6000, true); if (pet && !act && ai.mode !== 'sleep' && !pet.newborn) { attendT = 3; jumpT = 0.6; } sfx.boop(); }
 
 // ---------- props ----------
 function makeBowl() {

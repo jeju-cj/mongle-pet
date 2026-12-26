@@ -502,6 +502,44 @@ function renderQuest() {
   el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { W.buzz(6); acts[+b.dataset.q](); });
   el.querySelector('#q-help').onclick = () => { toggleQuest(false); howTo(); };
 }
+// ---------- the pet asks for what it needs ("밥 주세요") ----------
+let askNow = null, askT = 0;
+function pickAsk() {
+  const p = G.pet, n = p.needs, nb = stageOf(p.week).id === 'newborn', sleeping = W.weatherNow().phase === 'night';
+  const care = () => openSheet('care');
+  const list = [];
+  if (n.hunger < 55) list.push([n.hunger, nb ? '응애… 젖병 주세요' : '배고파요, 밥 주세요', () => doCare('feed')]);
+  if (!nb && n.thirst < 55) list.push([n.thirst, '목말라요, 물 주세요', () => doCare('water')]);
+  if (G.marks.poop.length) list.push([45, '똥 치워 주세요…', () => hint('방 바닥의 똥을 톡 누르면 치워져요')]);
+  if (n.clean < 50) list.push([n.clean, '꼬질꼬질해요, 씻겨 주세요', () => doCare('bath')]);
+  if (!nb && n.bored < 55) list.push([n.bored, '심심해요, 놀아 주세요', () => doCare('ball')]);
+  if (p.hidden.stress > 60) list.push([100 - p.hidden.stress, '쓰다듬어 주세요', () => hint('머리를 살살 문질러 주세요')]);
+  if (p.needs.health < 60) list.push([p.needs.health, '몸이 안 좋아요…', () => { if (G.bag.medicine) doCare('medicine'); else { shopTab = 'mart'; openSheet('shop'); } }]);
+  if (list.length) { list.sort((a, b) => a[0] - b[0]); return { t: list[0][1], go: list[0][2], urgent: list[0][0] < 30 }; }
+  if (sleeping) return null;
+  const extra = [];
+  if (2 - G.day.turns > 0) extra.push(['오늘은 뭐 하고 놀아요?', () => openSheet('day')]);
+  if (G.day.missions.includes('photo') && !G.day.done.includes('photo')) extra.push(['사진 찍어 주세요!', () => W.takePhoto()]);
+  if (!nb && G.day.missions.includes('train') && !G.day.done.includes('train')) extra.push(['새 재주 배우고 싶어요', () => doCare('train')]);
+  if (!nb && G.day.missions.includes('brush') && !G.day.done.includes('brush')) extra.push(['빗질해 주세요', () => doCare('brush')]);
+  if (!extra.length) return null;
+  const e = extra[Math.floor(Math.random() * extra.length)];
+  return { t: e[0], go: e[1], urgent: false };
+}
+function askTick() {
+  if (!G.pet || !started) return;
+  if (sheetName || questOpen || !$('modal').hidden || gestureOn || W.isBusy() || document.hidden) return;
+  const a = pickAsk(); if (!a) return;
+  const now = Date.now();
+  if (now - askT < (a.urgent ? 14000 : 40000)) return;
+  askT = now; askNow = { ...a, until: now + 6000 };
+  W.ask(a.t);
+}
+$('bubble').addEventListener('click', () => {
+  if (!askNow || Date.now() > askNow.until) return;
+  const go = askNow.go; askNow = null; $('bubble').hidden = true; W.buzz(8); go();
+});
+setInterval(askTick, 4000);
 let hintT = 0;
 function hint(t) { toast(t); }
 W.hooks.onHint = kind => {
