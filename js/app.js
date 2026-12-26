@@ -837,6 +837,10 @@ function startGame(fresh) {
   setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);
   if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); G.firsts.howto = Date.now(); persist(); tipLast = 0; tipTick(); }, 600);
   else if (nd) setTimeout(() => { coinFx(nd.gift); toast(nd.streak % 7 === 0 ? `7일 연속! 선물 +${nd.gift}` : `새 하루! 첫 인사 +${nd.gift}`); }, 1200);
+  if (!fresh && !p.modeDays) setTimeout(async () => { // pets from before modes existed
+    const pick = await modal(`<h3>키우기 모드가 생겼어요</h3><p>${esc(josa(p.name, '이', '가'))} 1살이 될 때까지 걸리는 진짜 시간을 골라 주세요. 지금까지 자란 만큼은 그대로예요.</p>`, sim.MODES.map(m => [`${m.name} · ${m.sub}`, m.days]));
+    sim.setGrowthMode(p, pick); persist(true); hud();
+  }, 1500);
   if (G.settings.overlay && native?.canOverlay?.()) native.setOverlay(true); // keep the floating pet on after app updates
   native?.ready?.();
 }
