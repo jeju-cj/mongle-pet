@@ -52,7 +52,37 @@ public class FloatingPet extends Service {
     }
     private void applyVisibility() {
         if (view == null) return;
-        view.setVisibility(appInFront ? android.view.View.GONE : android.view.View.VISIBLE);
+        view.setVisibility(hidden() ? android.view.View.GONE : android.view.View.VISIBLE);
+    }
+
+    // ---- show only on the home screen: look up which app is in front (needs Usage Access) ----
+    private String fgPkg = null, homePkg = null;
+    private long lastQuery = 0, homeCheck = 0;
+    private boolean hidden() {
+        if (appInFront) return true;
+        if (!"home".equals(Store.prefs(this).getString("overlay_mode", "all"))) return false;
+        if (!Store.usageAccess(this)) return false; // not allowed yet: behave like before rather than vanish
+        long now = System.currentTimeMillis();
+        if (homePkg == null || now - homeCheck > 60_000) {
+            homeCheck = now;
+            try {
+                android.content.pm.ResolveInfo ri = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+                homePkg = ri != null && ri.activityInfo != null ? ri.activityInfo.packageName : null;
+            } catch (Exception e) { homePkg = null; }
+        }
+        try {
+            android.app.usage.UsageStatsManager um = (android.app.usage.UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+            long from = lastQuery == 0 ? now - 60 * 60_000 : lastQuery - 2000;
+            android.app.usage.UsageEvents ev = um.queryEvents(from, now);
+            android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
+            while (ev.hasNextEvent()) {
+                ev.getNextEvent(e);
+                if (e.getEventType() == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) fgPkg = e.getPackageName();
+            }
+            lastQuery = now;
+        } catch (Exception ex) { return false; }
+        if (fgPkg == null || homePkg == null) return false;
+        return !fgPkg.equals(homePkg);
     }
 
     @Override
@@ -129,7 +159,7 @@ public class FloatingPet extends Service {
     private final Runnable step = new Runnable() {
         @Override public void run() {
             if (view == null) return;
-            if (appInFront) { if (view.getVisibility() != android.view.View.GONE) view.setVisibility(android.view.View.GONE); h.postDelayed(this, 500); return; }
+            if (hidden()) { if (view.getVisibility() != android.view.View.GONE) view.setVisibility(android.view.View.GONE); h.postDelayed(this, 500); return; }
             if (view.getVisibility() != android.view.View.VISIBLE) view.setVisibility(android.view.View.VISIBLE);
             long now = System.currentTimeMillis();
             if (!dragging) {

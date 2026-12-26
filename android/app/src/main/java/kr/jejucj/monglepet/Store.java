@@ -74,6 +74,16 @@ final class Store {
         double hrs = (System.currentTimeMillis() - s.optLong("t", System.currentTimeMillis())) / 3.6e6;
         return (int) Math.max(8, s.optInt("hunger", 80) - 5 * hrs);
     }
+    /** '사용 정보 접근'이 허용됐는지 (바탕화면에서만 보이기에 필요). */
+    static boolean usageAccess(Context c) {
+        try {
+            android.app.AppOpsManager ops = (android.app.AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE);
+            int mode = android.os.Build.VERSION.SDK_INT >= 29
+                ? ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.getPackageName())
+                : ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.getPackageName());
+            return mode == android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) { return false; }
+    }
     static boolean night() {
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         return h >= 22 || h < 8;
