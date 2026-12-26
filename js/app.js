@@ -68,6 +68,7 @@ W.hooks.onCare = kind => {
   if (map[kind]) missionDone(map[kind]);
   if (kind === 'feed' || kind === 'premium') { p.prefs.snack[kind] = (p.prefs.snack[kind] || 0) + 1; }
   firstReward(kind);
+  nudgeGuide();
   hud(); persist();
 };
 function missionDone(id) {
@@ -93,6 +94,7 @@ function openSheet(name) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.sheet === name));
   renderSheet();
   requestAnimationFrame(() => W.setInset($('sheet').offsetHeight));
+  sheetTip(name);
 }
 function closeSheet() {
   sheetName = null; $('sheet').hidden = true; W.setMode('care'); W.setInset(0);
@@ -167,7 +169,7 @@ function careHtml() {
 function doCare(id, el) {
   const p = G.pet, b = G.bag;
   W.audio();
-  if (stageOf(p.week).id === 'newborn' && ['premium', 'water', 'snack', 'brush', 'ball', 'train'].includes(id)) { toast(`갓난아기라 아직 못 해요. 하루 일과를 ${toStage()}번 더 보내 아기가 되면 할 수 있어요`); return; }
+  if (stageOf(p.week).id === 'newborn' && ['premium', 'water', 'snack', 'brush', 'ball', 'train'].includes(id)) { showTip('💤', `갓난아기라 아직 못 해요. 하루 일과를 ${toStage()}번 더 보내 아기가 되면 할 수 있어요`, () => openSheet('day'), '하루 일과'); return; }
   if (id === 'feed') { if (!W.feedPet('feed')) toast('지금은 바빠요'); else closeSheet(); }
   else if (id === 'premium') { if (!b.premium) { toast('가게 마트에서 좋은 사료를 살 수 있어요'); return; } if (W.feedPet('premium')) { b.premium--; closeSheet(); } }
   else if (id === 'water') { if (W.waterPet()) closeSheet(); }
@@ -212,7 +214,7 @@ async function runDay() {
   if (out.event) await runEvent(out.event);
   if (out.contest) await runContest(out.contest);
   if (out.ending) await showEnding(out.ending);
-  hud(); persist(true);
+  hud(); persist(true); nudgeGuide();
 }
 async function runEvent(e) {
   const pick = await modal(`<h3>${SEASONS[seasonOf(G.pet.week)]}의 일</h3><p>${esc(e.text)}</p>`, e.choices.map((c, i) => [c[0], i]));
@@ -318,7 +320,7 @@ function moreHtml() {
 function bindSheet(body) {
   body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
   body.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { slotSel = +b.dataset.slot; renderSheet(); });
-  body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { G.day.slots[slotSel] = b.dataset.act; slotSel = Math.min(2, slotSel + 1); W.buzz(6); persist(); renderSheet(); });
+  body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { G.day.slots[slotSel] = b.dataset.act; slotSel = Math.min(2, slotSel + 1); W.buzz(6); persist(); renderSheet(); if (G.pet.week < 1 && G.day.slots.every(Boolean)) showTip('☀', '세 칸이 다 찼어요. [하루 보내기]를 눌러요', null, '', 5000); });
   const rd = body.querySelector('#run-day'); if (rd) rd.onclick = runDay;
   body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const r = W.addItem(b.dataset.add); if (r.need) noMoney(r.need, b); else { firstReward('deco'); persist(); renderSheet(); hud(); } });
   body.querySelectorAll('[data-wall]').forEach(b => b.onclick = () => { const r = W.buyTheme('wall', b.dataset.wall, WALLS.find(w => w.id === b.dataset.wall).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
@@ -540,12 +542,73 @@ $('bubble').addEventListener('click', () => {
   const go = askNow.go; askNow = null; $('bubble').hidden = true; W.buzz(8); go();
 });
 setInterval(askTick, 4000);
+// ---------- top banner tips: step-by-step guidance inside the game ----------
+let tipNow = null, tipTimer = 0, tipLast = 0;
+function showTip(icon, text, go, btn = '해 보기', ms = 7000) {
+  const el = $('tip');
+  $('tip-i').textContent = icon; $('tip-t').textContent = text; $('tip-go').textContent = go ? btn : '';
+  el.classList.remove('out'); el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  tipNow = go || null; tipLast = Date.now(); W.buzz(6);
+  clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, ms);
+}
+function hideTip() { const el = $('tip'); if (el.hidden) return; el.classList.add('out'); setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 300); }
+$('tip').onclick = () => { const go = tipNow; tipNow = null; hideTip(); if (go) go(); };
+const seenTip = id => (G.firsts['tip_' + id] ? true : (G.firsts['tip_' + id] = Date.now(), false));
+// the next thing to learn, in order; null when the basics are done
+function nextGuide() {
+  const p = G.pet, f = G.firsts, nb = stageOf(p.week).id === 'newborn';
+  if (!f.feed) return ['🍼', nb ? '아래 [돌보기]를 눌러 젖병을 줘 보세요' : '아래 [돌보기]를 눌러 밥을 줘 보세요', () => openSheet('care')];
+  if (p.week < 1 && !G.day.slots.some(Boolean)) return ['☀', '[하루 일과]에서 아침·낮·저녁 칸을 채우면 하루가 지나고 아이가 자라요', () => openSheet('day')];
+  if (p.week < 1 && !G.day.slots.every(Boolean)) return ['☀', '빈 칸을 누르고 아래 목록에서 할 일을 골라 세 칸을 다 채워요', () => openSheet('day')];
+  if (p.week < 1) return ['☀', '세 칸이 다 찼어요. [하루 보내기]를 눌러요', () => openSheet('day')];
+  if (nb) return ['💤', `갓난아기라 대부분 자요. 하루 일과를 ${toStage()}번 더 보내면 깨어 노는 아기가 돼요`, () => openSheet('day')];
+  if (!f.rub) return ['☝', '아이 머리를 손가락으로 살살 문질러 쓰다듬어 보세요', null];
+  if (!f.belly) return ['✦', '아이 몸을 톡톡톡 빠르게 세 번 누르면 배를 보여 줘요', null];
+  if (!f.photo) return ['📷', '오른쪽 아래 카메라로 인증샷을 찍어 앨범에 남겨요', () => W.takePhoto()];
+  if (!(f.deco || G.room.items.length > 1)) return ['🪑', `코인 ${won(G.coins)}개가 있어요. [꾸미기]에서 가구를 사서 방을 채워요`, () => openSheet('deco')];
+  if (!f.play) return ['⚽', '[돌보기] > 공놀이로 같이 놀아 줘요', () => doCare('ball')];
+  if (!f.bath) return ['🫧', '[돌보기] > 목욕: 아이를 문질러 거품을 내 줘요', () => doCare('bath')];
+  return null;
+}
+const TIPS = [
+  ['?', '오른쪽 위 [할 일]에 지금 할 수 있는 일이 모여 있어요', () => toggleQuest(true)],
+  ['↔', '빈 곳을 끌면 방이 돌아가고, 두 손가락으로 확대·축소해요', null],
+  ['●', '코인은 오늘 미션, 아르바이트, 계절 대회로 모아요', () => toggleQuest(true)],
+  ['🏆', '계절 마지막 주마다 대회가 열려요. 능력치를 키워 두세요', () => { moreTab = 'status'; openSheet('more'); }],
+  ['👕', '[가게]에서 옷과 액세서리를 사서 입혀 줄 수 있어요', () => { shopTab = 'wear'; openSheet('shop'); }],
+  ['🌳', '[가게] > 부동산에서 마당을 열면 밖에서도 놀아요', () => { shopTab = 'estate'; openSheet('shop'); }],
+  ['📱', '홈 화면에 몽글펫 위젯을 놓으면 밖에서도 밥을 줄 수 있어요', null],
+  ['🌧', '게임 날씨와 시간은 지금 내 동네 날씨·시간을 따라가요', null]
+];
+let tipIx = 0;
+const nudgeGuide = () => { tipLast = Math.min(tipLast, Date.now() - 33000); };
+function tipTick() {
+  if (!G.pet || !started || !$('modal').hidden || gestureOn || document.hidden) return;
+  const now = Date.now();
+  const g = nextGuide();
+  const gap = g ? 35000 : 180000;
+  if (now - tipLast < gap) return;
+  if (g) showTip(...g);
+  else { const t = TIPS[tipIx++ % TIPS.length]; showTip(t[0], t[1], t[2]); }
+}
+setInterval(tipTick, 5000);
+// tips that explain a screen the first time it opens
+function sheetTip(name) {
+  const t = {
+    care: ['🍼', '누르면 바로 해 줘요. 회색 버튼은 눌러 보면 언제부터 되는지 알려 줘요'],
+    day: ['☀', '위 칸(아침·낮·저녁)을 고르고 아래에서 할 일을 눌러 넣어요. 하루에 두 번 보낼 수 있어요'],
+    deco: ['🪑', '가구를 사면 방에 놓여요. 방의 가구를 누르면 돌리기 버튼이 뜨고, 끌면 옮겨져요'],
+    shop: ['🛒', '마트 물건은 가방에 들어가고, 돌보기에서 써요'],
+    more: ['📖', '상태에서 능력치와 성격을, 도감에서 모은 엔딩을 볼 수 있어요']
+  }[name];
+  if (t && !seenTip('sheet_' + name)) setTimeout(() => showTip(t[0], t[1], null, '', 8000), 350);
+}
 let hintT = 0;
-function hint(t) { toast(t); }
+function hint(t) { showTip('☝', t, null, '', 6000); }
 W.hooks.onHint = kind => {
   const now = Date.now(); if (now - hintT < 4000) return; hintT = now;
-  if (kind === 'newborn') toast(`갓난아기라 자는 중이에요. 하루 일과를 ${toStage()}번 더 보내면 깨어 있는 아기가 돼요`);
-  else toast(W.weatherNow().phase === 'night' ? '밤이라 자고 있어요. 아침 7시쯤 일어나요' : '낮잠 자는 중이에요. 조금 있으면 일어나요');
+  if (kind === 'newborn') showTip('💤', `갓난아기라 자는 중이에요. 하루 일과를 ${toStage()}번 더 보내면 깨어 노는 아기가 돼요`, () => openSheet('day'), '하루 일과');
+  else showTip('💤', W.weatherNow().phase === 'night' ? '밤이라 자고 있어요. 아침 7시쯤 일어나요' : '낮잠 자는 중이에요. 조금 있으면 일어나요', null, '', 5000);
 };
 W.hooks.onRub = () => { if (!G.firsts.rub) { const c = sim.firstTime(G, 'rub', 30); coinFx(c); toast(`처음 쓰다듬기! +${c}`); hud(); persist(); } };
 W.hooks.onBelly = () => { if (!G.firsts.belly) { const c = sim.firstTime(G, 'belly', 30); coinFx(c); toast(`배를 보여 줬어요! +${c}`); hud(); persist(); } };
@@ -702,7 +765,7 @@ function startGame(fresh) {
   setInterval(fetchWeather, 30 * 60 * 1000);
   setInterval(() => { const r = sim.tick(G); if (r.poops) W.addPoops(r.poops); const nd2 = sim.newDay(G); if (nd2) { coinFx(nd2.gift); toast(`새 하루! 첫 인사 +${nd2.gift}`); } hud(); wxText(); persist(); }, 60 * 1000);
   setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);
-  if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); await howTo(); G.firsts.howto = Date.now(); persist(); toggleQuest(true); }, 600);
+  if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); G.firsts.howto = Date.now(); persist(); tipLast = 0; tipTick(); }, 600);
   else if (nd) setTimeout(() => { coinFx(nd.gift); toast(nd.streak % 7 === 0 ? `7일 연속! 선물 +${nd.gift}` : `새 하루! 첫 인사 +${nd.gift}`); }, 1200);
   native?.ready?.();
 }
