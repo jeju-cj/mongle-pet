@@ -49,20 +49,28 @@ function applyLookLights() {
 }
 
 // ---------- camera rig ----------
-const cam = { yaw: 0.55, pitch: 0.36, r: 5, tx: 0, ty: 0.6, tz: 0, goal: { r: 5, pitch: 0.36 } };
+const cam = { yaw: 0.55, pitch: 0.36, r: 5, tx: 0, ty: 0.6, tz: 0, goal: { r: 5, pitch: 0.36 }, zoom: 1, inset: 0 };
 let portrait = true;
 function resize() {
   const w = stageEl.clientWidth, h = stageEl.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h; portrait = w / h < 0.9;
+  applyInset();
+}
+// a bottom menu covers part of the screen: shift the picture up so the room stays centred in what is still visible
+function applyInset() {
+  const w = stageEl.clientWidth, h = stageEl.clientHeight;
+  if (cam.inset > 0 && w && h) camera.setViewOffset(w, h, 0, Math.min(h * 0.4, cam.inset * 0.5), w, h); else camera.clearViewOffset();
   camera.updateProjectionMatrix();
 }
+export function setInset(px) { cam.inset = px || 0; applyInset(); }
+export function zoomBy(k) { cam.zoom = Math.max(0.5, Math.min(1.7, cam.zoom * k)); }
 new ResizeObserver(resize).observe(stageEl);
 function updateCamera(dt) {
   const decoMode = mode === 'deco';
-  const gr = decoMode ? (portrait ? 13.5 : 10.5) : (portrait ? 8.2 : 6.6);
+  const gr = (decoMode ? (portrait ? 13.5 : 10.5) : (portrait ? 8.2 : 6.6)) * cam.zoom * (cam.inset > 0 ? 1.12 : 1);
   const gp = decoMode ? 0.62 : 0.4;
-  cam.r += (gr - cam.r) * Math.min(1, dt * 3);
+  cam.r += (gr - cam.r) * Math.min(1, dt * (drag?.kind === 'pinch' ? 12 : 3));
   cam.pitch += (gp - cam.pitch) * Math.min(1, dt * 3);
   let gx = 0, gy = 0.45, gz = 0;
   if (!decoMode && pet) { const p = pet.root.position; gx = p.x * 0.85; gz = p.z * 0.85; gy = 0.55 * pet.scale + 0.15; }
@@ -253,7 +261,16 @@ function hitFurniture() {
   const h = ray.intersectObjects(furn.children, true)[0];
   return h ? h.object.userData.furniture : null;
 }
+const touches = new Map();
+const pinchDist = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY > 0 ? 1.08 : 1 / 1.08); }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size >= 2) { // two fingers: pinch to zoom the room
+    if (drag?.kind === 'move') endDrag();
+    drag = { kind: 'pinch', d0: pinchDist(), z0: cam.zoom };
+    return;
+  }
   audio(); setNdc(e);
   canvas.setPointerCapture?.(e.pointerId);
   look.x = ndc.x; look.y = ndc.y;
@@ -282,6 +299,8 @@ canvas.addEventListener('pointerdown', e => {
   drag = { kind: 'orbit', x: e.clientX, y: e.clientY };
 });
 canvas.addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (drag?.kind === 'pinch') { if (touches.size >= 2) cam.zoom = Math.max(0.5, Math.min(1.7, drag.z0 * drag.d0 / pinchDist())); return; }
   if (!pet) return;
   setNdc(e); look.x = ndc.x; look.y = ndc.y;
   if (!drag) return;
@@ -319,7 +338,8 @@ function endDrag() {
   }
   drag = null;
 }
-canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+const liftPointer = e => { touches.delete(e.pointerId); if (drag?.kind === 'pinch') { if (touches.size < 2) drag = null; return; } endDrag(); };
+canvas.addEventListener('pointerup', liftPointer); canvas.addEventListener('pointercancel', liftPointer);
 canvas.addEventListener('pointerleave', () => { look.x *= 0.5; look.y *= 0.5; });
 
 function addMood(v) {

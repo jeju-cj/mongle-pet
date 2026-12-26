@@ -91,13 +91,45 @@ function openSheet(name) {
   $('sheet').hidden = false; $('sheet-title').textContent = TITLES[name];
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.sheet === name));
   renderSheet();
+  requestAnimationFrame(() => W.setInset($('sheet').offsetHeight));
 }
 function closeSheet() {
-  sheetName = null; $('sheet').hidden = true; W.setMode('care');
+  sheetName = null; $('sheet').hidden = true; W.setMode('care'); W.setInset(0);
+  $('sheet').style.transform = '';
   document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('on'));
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { W.audio(); openSheet(b.dataset.sheet); });
 $('sheet-close').onclick = closeSheet;
+// swipe the menu down to close it (from the grip or title, or from the list when it is scrolled to the top)
+(() => {
+  const sh = $('sheet'), body = $('sheet-body');
+  let y0 = null, x0 = 0, dy = 0, t0 = 0, live = false, fromBody = false;
+  const start = (x, y, target) => { fromBody = body.contains(target); if (fromBody && body.scrollTop > 2) { y0 = null; return; } y0 = y; x0 = x; dy = 0; t0 = performance.now(); live = false; };
+  const move = (x, y, ev) => {
+    if (y0 === null) return;
+    const d = y - y0;
+    if (!live) { if (Math.abs(x - x0) > 14 && Math.abs(x - x0) > Math.abs(d)) { y0 = null; return; } if (d > 10) { live = true; sh.classList.add('dragging'); sh.classList.remove('snap'); } else if (d < -6) { y0 = null; return; } else return; }
+    dy = Math.max(0, d); sh.style.transform = `translateY(${dy}px)`;
+    if (ev && ev.cancelable) ev.preventDefault();
+  };
+  const end = () => {
+    if (y0 === null) return; y0 = null;
+    if (!live) return;
+    sh.classList.remove('dragging');
+    const fast = dy / Math.max(1, performance.now() - t0) > 0.6;
+    if (dy > sh.offsetHeight * 0.28 || (fast && dy > 30)) { W.buzz(8); closeSheet(); }
+    else { sh.classList.add('snap'); sh.style.transform = ''; }
+    live = false;
+  };
+  sh.addEventListener('touchstart', e => start(e.touches[0].clientX, e.touches[0].clientY, e.target), { passive: true });
+  sh.addEventListener('touchmove', e => move(e.touches[0].clientX, e.touches[0].clientY, e), { passive: false });
+  sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
+  sh.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && !body.contains(e.target)) start(e.clientX, e.clientY, e.target); });
+  window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') move(e.clientX, e.clientY); });
+  window.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') end(); });
+  // a tap that ended a swipe should not also press a button
+  sh.addEventListener('click', e => { if (live) e.stopPropagation(); }, true);
+})();
 let shopTab = 'mart', moreTab = 'status', slotSel = 0;
 function renderSheet() {
   const body = $('sheet-body');
