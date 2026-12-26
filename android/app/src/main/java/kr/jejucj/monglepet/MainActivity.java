@@ -2,6 +2,7 @@ package kr.jejucj.monglepet;
 
 import android.Manifest;
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -216,6 +217,7 @@ public class MainActivity extends Activity {
         public void setSprites(String json) {
             Store.saveSprites(MainActivity.this, json);
             PetWidget.refresh(MainActivity.this);
+            WalkWidget.refresh(MainActivity.this);
             if (FloatingPet.running) startOverlay(true);
         }
 
@@ -275,6 +277,23 @@ public class MainActivity extends Activity {
             if ("home".equals(m) && !Store.usageAccess(MainActivity.this)) {
                 runOnUiThread(() -> { try { startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); } catch (Exception e) { } });
             }
+        }
+
+        /** 바탕화면에 '몽글펫 산책' 위젯을 놓는 시스템 창을 띄운다 (폰이 지원하면). */
+        @JavascriptInterface
+        public boolean pinWalkWidget() {
+            try {
+                AppWidgetManager wm = AppWidgetManager.getInstance(MainActivity.this);
+                if (Build.VERSION.SDK_INT >= 26 && wm.isRequestPinAppWidgetSupported()) {
+                    return wm.requestPinAppWidget(new android.content.ComponentName(MainActivity.this, WalkWidget.class), null, null);
+                }
+            } catch (Exception e) { }
+            return false;
+        }
+
+        @JavascriptInterface
+        public boolean hasWalkWidget() {
+            return AppWidgetManager.getInstance(MainActivity.this).getAppWidgetIds(new android.content.ComponentName(MainActivity.this, WalkWidget.class)).length > 0;
         }
 
         @JavascriptInterface

@@ -345,10 +345,10 @@ function moreHtml() {
   if (moreTab === 'settings') {
     const s = G.settings, t = (k, n) => `<button data-set="${k}" class="${s[k] ? 'on' : ''}">${n} ${s[k] ? '켬' : '끔'}</button>`;
     inner = `<div class="chips" style="flex-wrap:wrap">${t('sound', '소리')}${t('vibe', '진동')}${t('weather', '실제 날씨')}${native ? t('notify', '알림') : ''}</div>
-      ${native ? (() => { const mode = !s.overlay ? 'off' : (native.overlayMode?.() || 'all'); return `<p class="label">밖에서 펫 보기 (배경화면은 그대로예요)</p><div class="chips" style="flex-wrap:wrap">
-        <button data-petout="home" class="${mode === 'home' ? 'on' : ''}">바탕화면에서만${mode === 'home' && !native.hasUsageAccess?.() ? '<small>허용 필요</small>' : ''}</button>
-        <button data-petout="all" class="${mode === 'all' ? 'on' : ''}">모든 화면 위</button>
-        <button data-petout="off" class="${mode === 'off' ? 'on' : ''}">끄기</button></div>`; })() : ''}
+      ${native ? (() => { const walkOn = native.hasWalkWidget?.(); return `<p class="label">밖에서 펫 보기 (배경화면은 그대로예요)</p><div class="chips" style="flex-wrap:wrap">
+        <button data-petout="widget" class="${walkOn ? 'on' : ''}">바탕화면에서만<small>${walkOn ? '위젯 있음' : '산책 위젯'}</small></button>
+        <button data-petout="all" class="${s.overlay ? 'on' : ''}">모든 화면 위</button>
+        <button data-petout="off">화면 위 펫 끄기</button></div>`; })() : ''}
       <p class="label">날씨 미리보기</p><div class="chips">${[['auto', '실제'], ['clear', '맑음'], ['rain', '비'], ['snow', '눈'], ['night', '밤']].map(([m, n]) => `<button data-wxm="${m}">${n}</button>`).join('')}</div>
       <p class="label">다른 폰으로 옮기기</p><div class="row"><button class="pill ghost" id="bk-out">백업 코드 복사</button><button class="pill ghost" id="bk-in">백업 코드 붙여넣기</button></div>
       <p class="label">도움말</p><button class="pill ghost" id="howto2">하는 법 다시 보기</button>
@@ -395,12 +395,14 @@ function bindSheet(body) {
   });
   body.querySelectorAll('[data-petout]').forEach(b => b.onclick = () => {
     const k = b.dataset.petout;
-    if (k === 'off') { G.settings.overlay = false; native?.setOverlay?.(false); }
-    else {
-      native?.setOverlayMode?.(k);
-      G.settings.overlay = true; native?.setOverlay?.(true);
-      if (k === 'home' && !native?.hasUsageAccess?.()) showTip('🏠', '바탕화면인지 알려면 [사용 정보 접근]이 필요해요. 목록에서 몽글펫을 켜고 돌아와 주세요', null, '', 9000);
+    if (k === 'widget') {
+      if (G.settings.overlay) { G.settings.overlay = false; native?.setOverlay?.(false); }
+      refreshSprites();
+      const asked = native?.pinWalkWidget?.();
+      showTip('🏠', asked ? '뜨는 창에서 [추가]를 누르면 바탕화면에 산책 위젯이 놓여요. 다른 앱 위에는 안 떠요' : '바탕화면 빈 곳을 길게 누르고 [위젯] > 몽글펫 산책을 놓아 주세요. 다른 앱 위에는 안 떠요', null, '', 9000);
     }
+    if (k === 'all') { native?.setOverlayMode?.('all'); G.settings.overlay = true; native?.setOverlay?.(true); }
+    if (k === 'off') { G.settings.overlay = false; native?.setOverlay?.(false); }
     persist(); renderSheet();
   });
   body.querySelectorAll('[data-wxm]').forEach(b => b.onclick = () => { W.setWeatherMode(b.dataset.wxm); wxText(); });
@@ -631,7 +633,7 @@ const TIPS = [
   ['👕', '[가게]에서 옷과 액세서리를 사서 입혀 줄 수 있어요', () => { shopTab = 'wear'; openSheet('shop'); }],
   ['🌳', '[가게] > 부동산에서 마당을 열면 밖에서도 놀아요', () => { shopTab = 'estate'; openSheet('shop'); }],
   ['📱', '홈 화면에 몽글펫 위젯을 놓으면 밖에서도 밥을 줄 수 있어요', null],
-  ...(native ? [['🏠', '더보기 > 설정 > 밖에서 펫 보기: 바탕화면에서 우리 아이가 걸어 다녀요', () => { moreTab = 'settings'; openSheet('more'); }]] : []),
+  ...(native ? [['🏠', '더보기 > 설정 > 바탕화면에서만: 산책 위젯을 놓으면 바탕화면에서 걸어 다녀요', () => { moreTab = 'settings'; openSheet('more'); }]] : []),
   ['🌧', '게임 날씨와 시간은 지금 내 동네 날씨·시간을 따라가요', null]
 ];
 let tipIx = 0;

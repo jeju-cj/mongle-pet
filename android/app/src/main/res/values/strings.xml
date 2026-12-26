@@ -2,4 +2,6 @@
     <string name="app_name">몽글펫</string>
     <string name="widget_name">몽글펫</string>
     <string name="widget_desc">우리 아이를 바로 보고 밥 주고 쓰다듬어요</string>
+    <string name="walk_name">몽글펫 산책</string>
+    <string name="walk_desc">바탕화면에서만 우리 아이가 걸어 다녀요</string>
 </resources>

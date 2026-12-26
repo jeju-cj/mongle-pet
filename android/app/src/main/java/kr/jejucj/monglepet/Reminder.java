@@ -23,6 +23,7 @@ public class Reminder extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         PetWidget.refresh(c);
+        WalkWidget.refresh(c);
         if (Store.night() || !Store.prefs(c).getBoolean("notify", true)) return;
         int hunger = Store.hungerNow(c);
         if (hunger < 0 || hunger >= 35) return;
