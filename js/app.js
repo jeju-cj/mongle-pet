@@ -229,7 +229,7 @@ function dayHtml() {
   const full = slots.every(Boolean);
   const kinds = ['돌봄', '교실', '활동', '쉬기', '아르바이트'];
   const fx = a => Object.entries(a.fx).map(([k, v]) => `${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}`).join(' · ') + (a.stress ? ` · 스트레스 ${a.stress > 0 ? '+' : ''}${a.stress}` : '');
-  return `<p class="label">칸을 고르고 아래에서 할 일을 넣어요. 세 칸을 채우고 하루를 보내면 게임 속 한 주가 지나요. (오늘 ${left > 0 ? left + '번 더' : '끝'})</p>
+  return `<p class="label">칸을 고르고 아래에서 할 일을 넣어요. 세 칸을 채우고 하루를 보내면 아이가 조금씩 자라요. (오늘 ${left > 0 ? left + '번 더' : '끝, 내일 또 해요'})</p>
   <div class="slots">${slots.map((s, i) => { const a = s && ACTS.find(x => x.id === s); return `<button class="slot ${slotSel === i ? 'sel' : ''}" data-slot="${i}"><b>${names[i]}</b>${a ? esc(a.name) : '비어 있음'}</button>`; }).join('')}</div>
   <div class="row" style="margin-bottom:10px"><button class="pill mint" id="run-day" ${full && left > 0 ? '' : 'disabled'}>하루 보내기</button><span class="label" style="margin:0">스트레스 ${Math.round(p.hidden.stress)} · 코인 ${won(G.coins)}</span></div>
   ${kinds.map(k => { const list = acts.filter(a => a.kind === k); if (!list.length) return ''; return `<p class="label">${k}</p>` + list.map(a => `<button class="act" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc(fx(a) || '푹 쉬어요')}</span><em class="${a.cost ? 'cost' : ''}">${a.cost ? '−' + a.cost : a.earn ? '+' + a.earn[0] + '~' + a.earn[1] : '무료'}</em></button>`).join(''); }).join('')}`;
@@ -330,11 +330,16 @@ function moreHtml() {
   const tabs = [['status', '상태'], ['album', '앨범'], ['dex', '도감'], ['settings', '설정']];
   const p = G.pet; let inner = '';
   if (moreTab === 'status') {
+    const T = sim.totalTurns(p), done = sim.turnsOf(p), pct = Math.min(100, Math.round(done / T * 100));
+    const stg = [['아기', 2], ['어린이', 9], ['청소년', 27], ['어른', 52]];
+    const nxt = stg.find(x => p.week < x[1]);
+    const cal = `<p class="label">성장 달력 · ${(p.modeDays || 26) / 7}주 모드</p><div class="growbar"><i style="width:${pct}%"></i>${stg.map(([n, w]) => `<b style="left:${Math.round(w / 52 * 100)}%" class="${p.week >= w ? 'on' : ''}"><span>${n}</span></b>`).join('')}</div>
+      <p class="label">${done >= T ? '1살이 됐어요!' : `1살까지 하루 일과 ${T - done}번 (하루 2번이면 약 ${Math.ceil((T - done) / 2)}일)`}${nxt ? ` · ${nxt[0]}까지 ${sim.turnsToWeek(p, nxt[1])}번` : ''}</p>`;
     const bars = STATS.map(([k, n]) => `<div class="bar"><span>${n}</span><i><em style="width:${Math.round(p.stats[k])}%"></em></i><b>${Math.round(p.stats[k])}</b></div>`).join('');
     const tr = TRAITS.map(([k, n]) => [n, p.traits[k]]).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]).join(', ');
     const hearts = '♥'.repeat(Math.max(1, Math.round(p.hidden.bond / 20)));
     const fav = Object.entries(p.prefs.play).filter(([k]) => !k.startsWith('g_')).sort((a, b) => b[1] - a[1])[0];
-    inner = `<div class="bars">${bars}</div><p class="label">성격: ${esc(tr)} · 유대감 ${hearts} · 체형 ${p.hidden.weight > 0.65 ? '통통' : p.hidden.weight < 0.35 ? '날씬' : '보통'}${fav ? ` · 좋아하는 일: ${esc(ACTS.find(a => a.id === fav[0])?.name || '')}` : ''}</p>
+    inner = cal + `<div class="bars">${bars}</div><p class="label">성격: ${esc(tr)} · 유대감 ${hearts} · 체형 ${p.hidden.weight > 0.65 ? '통통' : p.hidden.weight < 0.35 ? '날씬' : '보통'}${fav ? ` · 좋아하는 일: ${esc(ACTS.find(a => a.id === fav[0])?.name || '')}` : ''}</p>
       <p class="label">대회 ${TIERS[G.contest.tier]} · 우승 ${G.contest.wins}번 · 연속 접속 ${G.day.streak}일</p>`;
   }
   if (moreTab === 'album') inner = G.album.length ? `<div class="album">${G.album.slice().reverse().map(a => `<img src="${a.url}" alt="${esc(a.cap || '')}">`).join('')}</div>` : '<p class="label">인증샷과 오늘의 한 컷이 여기에 모여요.</p>';
@@ -349,6 +354,7 @@ function moreHtml() {
         <button data-petout="widget" class="${walkOn ? 'on' : ''}">바탕화면에서만<small>${walkOn ? '위젯 있음' : '산책 위젯'}</small></button>
         <button data-petout="all" class="${s.overlay ? 'on' : ''}">모든 화면 위</button>
         <button data-petout="off">화면 위 펫 끄기</button></div>`; })() : ''}
+      <p class="label">키우기 모드 (1살까지 진짜 시간)</p><div class="chips">${sim.MODES.map(m => `<button data-gmode="${m.days}" class="${(G.pet.modeDays || 26) === m.days ? 'on' : ''}">${m.name}<small>${m.sub}</small></button>`).join('')}</div>
       <p class="label">날씨 미리보기</p><div class="chips">${[['auto', '실제'], ['clear', '맑음'], ['rain', '비'], ['snow', '눈'], ['night', '밤']].map(([m, n]) => `<button data-wxm="${m}">${n}</button>`).join('')}</div>
       <p class="label">다른 폰으로 옮기기</p><div class="row"><button class="pill ghost" id="bk-out">백업 코드 복사</button><button class="pill ghost" id="bk-in">백업 코드 붙여넣기</button></div>
       <p class="label">도움말</p><button class="pill ghost" id="howto2">하는 법 다시 보기</button>
@@ -360,7 +366,7 @@ function moreHtml() {
 function bindSheet(body) {
   body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
   body.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { slotSel = +b.dataset.slot; renderSheet(); });
-  body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { G.day.slots[slotSel] = b.dataset.act; slotSel = Math.min(2, slotSel + 1); W.buzz(6); persist(); renderSheet(); if (G.pet.week < 1 && G.day.slots.every(Boolean)) showTip('☀', '세 칸이 다 찼어요. [하루 보내기]를 눌러요', null, '', 5000); });
+  body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { G.day.slots[slotSel] = b.dataset.act; slotSel = Math.min(2, slotSel + 1); W.buzz(6); persist(); renderSheet(); if (sim.turnsOf(G.pet) < 1 && G.day.slots.every(Boolean)) showTip('☀', '세 칸이 다 찼어요. [하루 보내기]를 눌러요', null, '', 5000); });
   const rd = body.querySelector('#run-day'); if (rd) rd.onclick = runDay;
   body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const r = W.addItem(b.dataset.add); if (r.need) noMoney(r.need, b); else { firstReward('deco'); persist(); renderSheet(); hud(); } });
   body.querySelectorAll('[data-wall]').forEach(b => b.onclick = () => { const r = W.buyTheme('wall', b.dataset.wall, WALLS.find(w => w.id === b.dataset.wall).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
@@ -405,6 +411,7 @@ function bindSheet(body) {
     if (k === 'off') { G.settings.overlay = false; native?.setOverlay?.(false); }
     persist(); renderSheet();
   });
+  body.querySelectorAll('[data-gmode]').forEach(b => b.onclick = () => { sim.setGrowthMode(G.pet, +b.dataset.gmode); persist(true); hud(); renderSheet(); showTip('🌱', `이제 ${b.textContent.slice(0, 3).trim()} 동안 천천히 자라서 1살이 돼요. 지금까지 자란 만큼은 그대로예요`, null, '', 6000); });
   body.querySelectorAll('[data-wxm]').forEach(b => b.onclick = () => { W.setWeatherMode(b.dataset.wxm); wxText(); });
   const bo = body.querySelector('#bk-out'); if (bo) bo.onclick = async () => { const code = exportBackup(G); try { await navigator.clipboard.writeText(code); toast('백업 코드를 복사했어요. 새 폰에서 붙여넣기 하세요.'); } catch (e) { modal(`<p>아래 코드를 길게 눌러 복사하세요.</p><textarea style="width:100%;height:120px;user-select:text">${esc(code)}</textarea>`, [['닫기', 1]]); } };
   const bi = body.querySelector('#bk-in'); if (bi) bi.onclick = async () => {
@@ -511,13 +518,13 @@ function toggleQuest(force) {
   if (questOpen) { closeSheet(); questSeen = questKey(); $('mission-chip').classList.remove('new'); }
   renderQuest();
 }
-const toStage = () => { const p = G.pet, si = sim.stageIndex(p.week); const nx = [2, 9, 27, 52][si]; return nx ? nx - p.week : 0; };
+const toStage = () => { const p = G.pet, si = sim.stageIndex(p.week); const nx = [2, 9, 27, 52][si]; return nx ? sim.turnsToWeek(p, nx) : 0; };
 function questList() {
   const p = G.pet, n = p.needs, f = G.firsts, nb = stageOf(p.week).id === 'newborn';
   const tut = [
     { id: 'feed', t: nb ? '젖병 주기' : '밥 주기', h: '아래 돌보기 → ' + (nb ? '젖병' : '밥'), done: f.feed, go: () => openSheet('care') },
     { id: 'rub', t: '머리 쓰다듬기', h: '아이 머리를 손가락으로 살살 문질러요', done: f.rub, go: () => hint('머리를 손가락으로 왔다 갔다 문질러 보세요. 하트가 나와요') },
-    { id: 'day', t: '하루 일과 보내기', h: '아래 하루 일과 → 칸 3개 채우고 하루 보내기', done: p.week >= 1, go: () => openSheet('day') },
+    { id: 'day', t: '하루 일과 보내기', h: '아래 하루 일과 → 칸 3개 채우고 하루 보내기', done: sim.turnsOf(p) >= 1, go: () => openSheet('day') },
     { id: 'photo', t: '인증샷 찍기', h: '오른쪽 아래 카메라 버튼', done: f.photo, go: () => hint('오른쪽 아래 카메라 버튼을 누르면 찍혀요') },
     { id: 'deco', t: '가구 하나 사서 놓기', h: '아래 꾸미기 → 가구 고르기', done: f.deco || G.room.items.length > 1, go: () => openSheet('deco') },
     ...(nb ? [] : [{ id: 'belly', t: '배 보여 주기', h: '아이 몸을 톡톡톡 세 번 빠르게 눌러요', done: f.belly, go: () => hint('몸(머리 말고)을 톡톡톡 빠르게 세 번 눌러 보세요') }])
@@ -613,9 +620,9 @@ const seenTip = id => (G.firsts['tip_' + id] ? true : (G.firsts['tip_' + id] = D
 function nextGuide() {
   const p = G.pet, f = G.firsts, nb = stageOf(p.week).id === 'newborn';
   if (!f.feed) return ['🍼', nb ? '아래 [돌보기]를 눌러 젖병을 줘 보세요' : '아래 [돌보기]를 눌러 밥을 줘 보세요', () => openSheet('care')];
-  if (p.week < 1 && !G.day.slots.some(Boolean)) return ['☀', '[하루 일과]에서 아침·낮·저녁 칸을 채우면 하루가 지나고 아이가 자라요', () => openSheet('day')];
-  if (p.week < 1 && !G.day.slots.every(Boolean)) return ['☀', '빈 칸을 누르고 아래 목록에서 할 일을 골라 세 칸을 다 채워요', () => openSheet('day')];
-  if (p.week < 1) return ['☀', '세 칸이 다 찼어요. [하루 보내기]를 눌러요', () => openSheet('day')];
+  if (sim.turnsOf(p) < 1 && !G.day.slots.some(Boolean)) return ['☀', '[하루 일과]에서 아침·낮·저녁 칸을 채우면 하루가 지나고 아이가 자라요', () => openSheet('day')];
+  if (sim.turnsOf(p) < 1 && !G.day.slots.every(Boolean)) return ['☀', '빈 칸을 누르고 아래 목록에서 할 일을 골라 세 칸을 다 채워요', () => openSheet('day')];
+  if (sim.turnsOf(p) < 1) return ['☀', '세 칸이 다 찼어요. [하루 보내기]를 눌러요', () => openSheet('day')];
   if (nb) return ['💤', `갓난아기라 대부분 자요. 하루 일과를 ${toStage()}번 더 보내면 깨어 노는 아기가 돼요`, () => openSheet('day')];
   if (!f.rub) return ['☝', '아이 머리를 손가락으로 살살 문질러 쓰다듬어 보세요', null];
   if (!f.belly) return ['✦', '아이 몸을 톡톡톡 빠르게 세 번 누르면 배를 보여 줘요', null];
@@ -674,7 +681,7 @@ function howTo() {
     <div><b>✦</b><span>몸을 톡톡톡 세 번 누르면 배를 보여 줘요 (아기부터)</span></div>
     <div><b>↔</b><span>빈 곳을 끌면 방을 돌려 보고, 두 손가락으로 확대·축소해요</span></div>
     <div><b>🍼</b><span>돌보기: 밥·물·목욕·빗질·공놀이. 목욕과 빗질은 아이를 문질러요</span></div>
-    <div><b>☀</b><span>하루 일과: 아침·낮·저녁 칸을 채우고 하루 보내기를 누르면 게임 속 한 주가 지나고 자라요 (하루 2번)</span></div>
+    <div><b>☀</b><span>하루 일과: 아침·낮·저녁 칸을 채우고 하루 보내기를 누르면 조금씩 자라요 (하루 2번, 키우기 모드에 따라 4·8·12주 뒤 1살)</span></div>
     <div><b>●</b><span>코인: 미션·아르바이트·대회로 모아서 가구·옷을 사요</span></div>
     <div><b>?</b><span>오른쪽 위 "할 일"에 지금 할 수 있는 일이 늘 떠 있어요</span></div></div>`, [['알겠어요', 1]]);
 }
@@ -765,7 +772,7 @@ window.monglePetAction = (kind) => { // called by the Android widget buttons
 };
 
 // ---------- adoption ----------
-const AD = { sp: 'dog', breed: 'pom', coat: 0, eye: 0, name: '' };
+const AD = { sp: 'dog', breed: 'pom', coat: 0, eye: 0, name: '', modeDays: 56 };
 function adoptStep(step) {
   const el = $('adopt'); el.hidden = false;
   if (step === 1) {
@@ -795,7 +802,10 @@ function adoptStep(step) {
   if (step === 4) {
     el.innerHTML = `<h1>이름 지어 주기</h1><p>불러 줄 이름이에요. 나중에 바꿀 수 없으니 예쁘게 지어 주세요.</p><img class="preview" alt="" src="${portrait(AD.sp, AD.breed, { coat: AD.coat, eye: AD.eye }, 'happy')}">
       <input id="ad-name" class="namein" maxlength="8" placeholder="예: 몽이" autocomplete="off">
+      <p class="label">키우기 모드: 1살이 될 때까지 걸리는 진짜 시간</p>
+      <div class="chips" style="justify-content:center">${sim.MODES.map(m => `<button data-mode="${m.days}" class="${AD.modeDays === m.days ? 'on' : ''}">${m.name}<small>${m.sub}</small></button>`).join('')}</div>
       <div class="row" style="margin-top:14px"><button class="pill ghost" id="ad-back">뒤로</button><button class="pill" id="ad-done">데려오기</button></div>`;
+    el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { AD.modeDays = +b.dataset.mode; el.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b)); });
     $('ad-back').onclick = () => adoptStep(3);
     $('ad-done').onclick = () => {
       const name = $('ad-name').value.trim().slice(0, 8);

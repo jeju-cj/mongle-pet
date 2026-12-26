@@ -5,6 +5,24 @@ import { today } from './save.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const stageIndex = week => STAGE_WEEKS.indexOf(stageOf(week));
 
+// raising modes: how many real weeks until the first birthday (two 'days' can be played per real day)
+export const MODES = [
+  { days: 28, name: '4주', sub: '빠르게 키워요' },
+  { days: 56, name: '8주', sub: '추천, 느긋하게' },
+  { days: 84, name: '12주', sub: '천천히 오래' }
+];
+export const totalTurns = p => (p.modeDays || 26) * 2; // older pets: one turn = one game week
+export const turnsOf = p => p.turns ?? p.week;
+// turns still needed until a game week (e.g. the next stage)
+export function turnsToWeek(p, wk) { return Math.max(0, Math.ceil(wk * totalTurns(p) / 52 - 1e-9) - turnsOf(p)); }
+// change the speed and keep how far along the pet is
+export function setGrowthMode(p, days) {
+  const frac = turnsOf(p) / totalTurns(p);
+  p.modeDays = days;
+  p.turns = Math.round(frac * totalTurns(p));
+  p.week = Math.floor(p.turns * 52 / totalTurns(p) + 1e-9);
+}
+
 // needs fall slowly with real time; nothing ever reaches zero and the pet never leaves
 const DECAY = { hunger: 5, thirst: 7, clean: 1.6, toilet: 4, bored: 6 }; // per hour
 export function tick(S, now = Date.now()) {
@@ -81,9 +99,10 @@ function runAct(S, a) {
   // success: high stress or a stubborn mood can make a class go badly
   const fail = a.kind !== '쉬기' && a.kind !== '돌봄' && Math.random() < 0.08 + Math.max(0, stress - 60) / 100 + p.traits.stubborn * 0.06;
   r.ok = !fail;
-  const mult = fail ? 0.4 : (1 + (p.hidden.bond / 200));
+  const mult = (fail ? 0.4 : (1 + (p.hidden.bond / 200))) * Math.min(1, 56 / totalTurns(p)); // longer modes: smaller steps, same end
   for (const [k, v] of Object.entries(a.fx)) {
-    const d = Math.round(v * mult * (v > 0 ? 1 + (Math.random() * 0.4 - 0.1) : 1));
+    const raw = v * mult * (v > 0 ? 1 + (Math.random() * 0.4 - 0.1) : 1);
+    const d = Math.trunc(raw) + (Math.random() < Math.abs(raw % 1) ? Math.sign(raw) : 0);
     if (!d) continue;
     p.stats[k] = clamp(p.stats[k] + d, 0, 100); r.gains[k] = d;
   }
@@ -122,7 +141,8 @@ export function runDay(S) {
   const p = S.pet;
   const results = S.day.slots.map(id => runAct(S, ACTS.find(a => a.id === id)));
   const beforeStage = stageOf(p.week);
-  p.week += 1;
+  p.turns = turnsOf(p) + 1;
+  p.week = Math.floor(p.turns * 52 / totalTurns(p) + 1e-9);
   S.day.turns += 1; S.day.slots = [null, null, null];
   const afterStage = stageOf(p.week);
   const out = { results, stageUp: beforeStage.id !== afterStage.id ? afterStage : null, event: null, contest: null, ending: null, birthday: false };
@@ -133,7 +153,7 @@ export function runDay(S) {
   if (si >= 1 && p.week % 13 === 12 && S.contest.lastSeason !== p.week) out.contest = CONTESTS.find(c => c.season === season);
   // first birthday = career ending
   if (p.week === 52 && !p.ending) out.ending = pickEnding(S);
-  else if (!out.contest && !out.stageUp && Math.random() < 0.4) out.event = pickEvent(S);
+  else if (!out.contest && !out.stageUp && Math.random() < 0.4 * Math.min(1, 1.6 * 52 / totalTurns(p))) out.event = pickEvent(S);
   return out;
 }
 export function pickEvent(S) {
@@ -176,7 +196,7 @@ export function contestReward(S, place) {
 }
 export function pickEnding(S) {
   const p = S.pet;
-  const st = { ...p.stats, rest: Math.min(100, (p.restCount || 0) * 1.4), bond: p.hidden.bond };
+  const st = { ...p.stats, rest: Math.min(100, (p.restCount || 0) * 1.4 * 52 / totalTurns(p)), bond: p.hidden.bond };
   let best = null, bestScore = -1;
   for (const e of ENDINGS) {
     if (e.sp && e.sp !== p.sp) continue;
