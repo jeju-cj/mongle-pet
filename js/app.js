@@ -1,0 +1,558 @@
+// 몽글펫: app controller — adoption, HUD, sheets (care, day, decorate, shop, more), photo, weather, native bridge.
+import { load, save, newPet, exportBackup, importBackup, wipe, today } from './save.js';
+import { BREEDS, EYES, WEAR } from './model.js';
+import { WALLS, FLOORS, CATALOG } from './room.js';
+import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, ageText, SEASONS, seasonOf, josa } from './data.js';
+import * as sim from './sim.js';
+import * as W from './world.js';
+import { portrait, petSprites } from './sprites.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const won = n => Number(n).toLocaleString('ko-KR');
+const native = window.MonglePet || null; // Android bridge (APK only)
+let G = load();
+const persist = (now) => save(G, now);
+
+// ---------- feedback helpers ----------
+let toastT = 0;
+function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2200); }
+function coinFx(n) {
+  showCoins();
+  const c = $('coins'), f = document.createElement('i');
+  f.className = 'cfloat' + (n < 0 ? ' minus' : ''); f.textContent = (n > 0 ? '+' : '−') + won(Math.abs(n)); c.appendChild(f); setTimeout(() => f.remove(), 1100);
+  if (n > 0) tone2();
+}
+function tone2() { try { const a = W.audio(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(1320, a.currentTime); o.frequency.exponentialRampToValueAtTime(2200, a.currentTime + 0.15); g.gain.setValueAtTime(0.07, a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.2); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.22); } catch (e) { /* ignore */ } }
+function showCoins() { $('coin-n').textContent = won(G.coins); }
+function noMoney(need, el) {
+  W.say(`코인이 ${won(need)} 모자라요`); W.buzz([10, 40, 10]);
+  for (const x of [el, $('coins')]) if (x) { x.classList.remove('shake'); void x.offsetWidth; x.classList.add('shake'); }
+}
+function give(n, why) { if (!n) return; G.coins += n; coinFx(n); if (why) toast(why); persist(); }
+
+// ---------- HUD ----------
+const NEEDS = [['hunger', '배'], ['thirst', '물'], ['clean', '청결'], ['bored', '놀이'], ['sleepy', '잠']];
+function hud() {
+  const p = G.pet; if (!p) return;
+  const st = stageOf(p.week);
+  $('pet-name').textContent = p.name;
+  $('pet-sub').textContent = `${st.name} · ${ageText(p.week)} · ${BREEDS[p.sp].find(b => b.id === p.breed).name}`;
+  $('needs').innerHTML = NEEDS.map(([k, n]) => `<div class="need ${p.needs[k] < 30 ? 'low' : ''}"><span>${n}</span><i><em style="width:${Math.round(p.needs[k])}%"></em></i></div>`).join('')
+    + `<div class="need ${p.hidden.stress > 60 ? 'low' : ''}"><span>기분</span><i><em style="width:${Math.round(100 - p.hidden.stress)}%;background:#ff8fa0"></em></i></div>`;
+  $('mission-chip').textContent = `오늘 미션 ${G.day.done.length}/${G.day.missions.length}`;
+  showCoins();
+  $('btn-place').setAttribute('aria-label', W.getPlace() === 'room' ? '마당으로 나가기' : '방으로 들어가기');
+}
+function wxText() {
+  const w = W.weatherNow();
+  const n = { clear: '맑음', rain: '비', snow: '눈', cloudy: '흐림' }[w.weather] || '맑음';
+  const t = { day: '낮', evening: '저녁', night: '밤' }[w.phase];
+  $('wx-chip').textContent = `${wxPlace} ${n}${wxTemp != null ? ' ' + Math.round(wxTemp) + '°' : ''} · ${t}`;
+}
+
+// ---------- world hooks ----------
+W.hooks.onSave = () => persist();
+W.hooks.onSpend = n => coinFx(-n);
+W.hooks.onMood = () => {};
+W.hooks.onPet = () => hud();
+W.hooks.onPlace = p => { hud(); if (p === 'yard') missionDone('yard'); };
+W.hooks.onSnap = url => openPhoto(url);
+W.hooks.onAutoShot = url => { addAlbum(url, '오늘의 한 컷'); toast('오늘의 한 컷을 앨범에 남겼어요'); };
+W.hooks.onCare = kind => {
+  const p = G.pet;
+  const map = { feed: 'feed', premium: 'feed', water: 'water', bath: 'bath', brush: 'brush', play: 'play', pet: 'pet', clean: 'clean', train: 'train', snack: null, tidy: null };
+  sim.careFx(G, kind === 'tidy' || kind === 'clean' ? 'x' : kind);
+  if (kind === 'clean' || kind === 'tidy') { G.marks.fur = 0; }
+  if (kind === 'play') W.scatterToy && Math.random() < 0.3 && W.scatterToy();
+  if (map[kind]) missionDone(map[kind]);
+  if (kind === 'feed' || kind === 'premium') { p.prefs.snack[kind] = (p.prefs.snack[kind] || 0) + 1; }
+  firstReward(kind);
+  hud(); persist();
+};
+function missionDone(id) {
+  const c = sim.mission(G, id);
+  if (c) { coinFx(c); toast(`미션 완료: ${MISSIONS.find(m => m[0] === id)[1]} (+${c})`); }
+  hud();
+}
+const FIRSTS = { feed: ['처음 밥 준 날', 30], bath: ['첫 목욕', 50], brush: ['첫 빗질', 30], play: ['첫 공놀이', 30], pet: ['처음 기분 가득', 50], train: ['첫 손동작 성공', 80], clean: ['첫 청소', 30], photo: ['첫 인증샷', 50] };
+function firstReward(kind) {
+  const f = FIRSTS[kind]; if (!f) return;
+  const c = sim.firstTime(G, kind, f[1]);
+  if (c) setTimeout(() => { coinFx(c); toast(`${f[0]}! +${c}`); }, 900);
+}
+
+// ---------- sheets ----------
+let sheetName = null;
+const TITLES = { care: '돌보기', day: '하루 일과', deco: '집 꾸미기', shop: '가게', more: '더보기' };
+function openSheet(name) {
+  if (sheetName === name) { closeSheet(); return; }
+  sheetName = name; W.setMode(name === 'deco' ? 'deco' : 'care');
+  $('sheet').hidden = false; $('sheet-title').textContent = TITLES[name];
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.sheet === name));
+  renderSheet();
+}
+function closeSheet() {
+  sheetName = null; $('sheet').hidden = true; W.setMode('care');
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('on'));
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { W.audio(); openSheet(b.dataset.sheet); });
+$('sheet-close').onclick = closeSheet;
+let shopTab = 'mart', moreTab = 'status', slotSel = 0;
+function renderSheet() {
+  const body = $('sheet-body');
+  if (sheetName === 'care') body.innerHTML = careHtml();
+  else if (sheetName === 'day') body.innerHTML = dayHtml();
+  else if (sheetName === 'deco') body.innerHTML = decoHtml();
+  else if (sheetName === 'shop') body.innerHTML = shopHtml();
+  else if (sheetName === 'more') body.innerHTML = moreHtml();
+  bindSheet(body);
+}
+
+// care
+function careHtml() {
+  const b = G.bag, nb = stageOf(G.pet.week).id === 'newborn';
+  const t = (id, name, sub, off) => `<button class="tile ${off ? 'off' : ''}" data-care="${id}">${name}${sub ? `<small>${sub}</small>` : ''}</button>`;
+  return `<div class="grid">
+    ${t('feed', nb ? '젖병' : '밥', '기본 사료 무료')}
+    ${t('premium', '좋은 사료', `${b.premium}끼 남음`, !b.premium || nb)}
+    ${t('water', '물', '', nb)}
+    ${t('snack', '간식', `${b.snack}개`, !b.snack || nb)}
+    ${t('bath', '목욕', b.shampoo ? `샴푸 ${b.shampoo}` : '물로만')}
+    ${t('brush', '빗질', '', nb)}
+    ${t('ball', '공놀이', '', nb)}
+    ${t('call', '이름 부르기', '')}
+    ${t('train', '손동작 훈련', '', nb)}
+    ${t('medicine', '감기약', `${b.medicine}개`, !b.medicine)}
+    ${t('cuddle', '토닥토닥', '')}
+    ${t('walkbtn', '마당 나가기', G.yardOwned ? '' : '마당이 필요해요')}
+  </div>
+  <p class="label">오늘 미션</p>
+  <div class="chips">${G.day.missions.map(m => `<button class="${G.day.done.includes(m) ? 'on' : ''}">${esc(MISSIONS.find(x => x[0] === m)[1])}<small>${G.day.done.includes(m) ? '완료' : '+20'}</small></button>`).join('')}</div>
+  <p class="label">방 바닥의 똥·발자국·장난감은 톡 누르면 치워져요.</p>`;
+}
+function doCare(id, el) {
+  const p = G.pet, b = G.bag;
+  W.audio();
+  if (id === 'feed') { if (!W.feedPet('feed')) toast('지금은 바빠요'); else closeSheet(); }
+  else if (id === 'premium') { if (!b.premium) { toast('가게 마트에서 좋은 사료를 살 수 있어요'); return; } if (W.feedPet('premium')) { b.premium--; closeSheet(); } }
+  else if (id === 'water') { if (W.waterPet()) closeSheet(); }
+  else if (id === 'snack') { if (!b.snack) { toast('가게에서 간식을 살 수 있어요'); return; } if (W.snackPet()) { b.snack--; closeSheet(); } }
+  else if (id === 'bath') { if (W.startBath()) { if (b.shampoo) { b.shampoo--; p.hidden.stress = Math.max(0, p.hidden.stress - 4); } closeSheet(); } }
+  else if (id === 'brush') { if (W.startBrush()) closeSheet(); }
+  else if (id === 'ball') { W.throwBall(); closeSheet(); }
+  else if (id === 'call') { W.callName(); closeSheet(); }
+  else if (id === 'train') { startGestures(); closeSheet(); }
+  else if (id === 'medicine') { if (!b.medicine) { toast('가게 마트에서 살 수 있어요'); return; } b.medicine--; sim.careFx(G, 'medicine'); W.say('약 먹고 힘이 나요'); hud(); closeSheet(); }
+  else if (id === 'cuddle') { p.hidden.bond = Math.min(100, p.hidden.bond + 1); p.hidden.stress = Math.max(0, p.hidden.stress - 2); W.trick('belly', 3); closeSheet(); }
+  else if (id === 'walkbtn') { if (!G.yardOwned) { toast('가게 > 부동산에서 마당을 열 수 있어요'); return; } W.goPlace(W.getPlace() === 'yard' ? 'room' : 'yard'); closeSheet(); }
+  persist();
+}
+
+// day schedule
+function dayHtml() {
+  const p = G.pet, acts = sim.actsFor(G);
+  const slots = G.day.slots, names = ['아침', '낮', '저녁'];
+  const left = 2 - G.day.turns;
+  const full = slots.every(Boolean);
+  const kinds = ['돌봄', '교실', '활동', '쉬기', '아르바이트'];
+  const fx = a => Object.entries(a.fx).map(([k, v]) => `${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}`).join(' · ') + (a.stress ? ` · 스트레스 ${a.stress > 0 ? '+' : ''}${a.stress}` : '');
+  return `<p class="label">칸을 고르고 아래에서 할 일을 넣어요. 세 칸을 채우고 하루를 보내면 게임 속 한 주가 지나요. (오늘 ${left > 0 ? left + '번 더' : '끝'})</p>
+  <div class="slots">${slots.map((s, i) => { const a = s && ACTS.find(x => x.id === s); return `<button class="slot ${slotSel === i ? 'sel' : ''}" data-slot="${i}"><b>${names[i]}</b>${a ? esc(a.name) : '비어 있음'}</button>`; }).join('')}</div>
+  <div class="row" style="margin-bottom:10px"><button class="pill mint" id="run-day" ${full && left > 0 ? '' : 'disabled'}>하루 보내기</button><span class="label" style="margin:0">스트레스 ${Math.round(p.hidden.stress)} · 코인 ${won(G.coins)}</span></div>
+  ${kinds.map(k => { const list = acts.filter(a => a.kind === k); if (!list.length) return ''; return `<p class="label">${k}</p>` + list.map(a => `<button class="act" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc(fx(a) || '푹 쉬어요')}</span><em class="${a.cost ? 'cost' : ''}">${a.cost ? '−' + a.cost : a.earn ? '+' + a.earn[0] + '~' + a.earn[1] : '무료'}</em></button>`).join(''); }).join('')}`;
+}
+async function runDay() {
+  const left = 2 - G.day.turns; if (left <= 0) return;
+  const cost = G.day.slots.reduce((s, id) => s + (ACTS.find(a => a.id === id).cost || 0), 0);
+  if (G.coins < cost) { noMoney(cost - G.coins); return; }
+  closeSheet();
+  const out = sim.runDay(G);
+  persist(true);
+  for (const r of out.results) {
+    W.trick(r.act.scene === 'walk' ? 'sniff' : r.act.scene === 'sleep' ? 'yawn' : r.act.scene, 2.5);
+    await modal(`<h3>${esc(r.act.name)}</h3><p>${esc(r.line)}</p><div class="gains">${Object.entries(r.gains).map(([k, v]) => `<span class="${v < 0 ? 'minus' : ''}">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : ''}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}</div>`, [['다음', 1]]);
+  }
+  showCoins(); W.rebuildPet(); hud();
+  if (out.stageUp) { W.say('쑥 자랐어요!'); await modal(`<h3>${esc(josa(G.pet.name, '이', '가'))} ${josa(out.stageUp.name, '이', '가')} 됐어요!</h3><p>몸이 자라고 할 수 있는 일이 늘었어요. 성장 축하 코인 +200</p>`, [['좋아요', 1]]); G.pet.firstPhotos[out.stageUp.id] = Date.now(); }
+  if (out.event) await runEvent(out.event);
+  if (out.contest) await runContest(out.contest);
+  if (out.ending) await showEnding(out.ending);
+  hud(); persist(true);
+}
+async function runEvent(e) {
+  const pick = await modal(`<h3>${SEASONS[seasonOf(G.pet.week)]}의 일</h3><p>${esc(e.text)}</p>`, e.choices.map((c, i) => [c[0], i]));
+  const c = e.choices[pick];
+  sim.applyChoice(G, c[1]);
+  if (c[1].coins) coinFx(c[1].coins);
+  if (e.id === 'tissue') W.scatterToy();
+  await modal(`<p>${esc(c[2])}</p>`, [['확인', 1]]);
+}
+async function runContest(c) {
+  await modal(`<h3>${esc(c.name)} (${TIERS[G.contest.tier]})</h3><p>대회 날이에요! 막대가 초록 칸에 왔을 때 눌러 주세요. 세 번 해요.</p>`, [['시작', 1]]);
+  let hits = 0;
+  for (let i = 0; i < 3; i++) hits += await timingGame(i);
+  const res = sim.contestScore(G, c, hits / 3);
+  const rw = sim.contestReward(G, res.place);
+  if (rw.coins) coinFx(rw.coins);
+  if (res.place === 1) { W.trick('bow', 2); W.zoomies(3); }
+  await modal(`<h3>${res.place <= 3 ? res.place + '등!' : res.place + '등'}</h3><p>${res.place <= 3 ? `상금 ${won(rw.coins)}코인${rw.up ? `, 다음엔 ${rw.tier}에 나가요.` : ''}` : '아쉽지만 다음 계절에 또 나가요.'}${res.place === 1 ? ' 트로피를 받았어요!' : ''}</p>`, [['좋아요', 1]]);
+}
+function timingGame(round) {
+  return new Promise(res => {
+    const card = $('modal-card');
+    card.innerHTML = `<h3>${round + 1}번째</h3><div class="meter"><i id="tg-zone"></i><b id="tg-bar"></b></div><button class="pill" id="tg-go" style="width:100%">지금!</button>`;
+    $('modal').hidden = false;
+    const zone = $('tg-zone'), bar = $('tg-bar');
+    const z0 = 20 + Math.random() * 55, zw = 18 - round * 3; zone.style.left = z0 + '%'; zone.style.width = zw + '%';
+    let x = 0, dir = 1, raf = 0, last = performance.now();
+    const spd = 70 + round * 25;
+    const step = now => { const dt = (now - last) / 1000; last = now; x += dir * spd * dt; if (x > 100) { x = 100; dir = -1; } if (x < 0) { x = 0; dir = 1; } bar.style.left = x + '%'; raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    $('tg-go').onclick = () => {
+      cancelAnimationFrame(raf);
+      const hit = x >= z0 && x <= z0 + zw ? 1 : Math.abs(x - (z0 + zw / 2)) < zw ? 0.5 : 0;
+      W.buzz(hit ? 25 : [10, 30, 10]); W.say(hit === 1 ? '완벽해!' : hit ? '좋아!' : '앗!');
+      setTimeout(() => { $('modal').hidden = true; res(hit); }, 500);
+    };
+  });
+}
+async function showEnding(e) {
+  const p = G.pet;
+  W.trick('bow', 3); W.zoomies(3);
+  const pics = G.album.slice(-6).map(a => `<img src="${a.url}" alt="">`).join('');
+  await modal(`<h3>1살 생일, ${esc(p.name)}의 진로</h3><p><b>${esc(e.name)}</b></p><p>${esc(e.text)}</p>${pics ? `<div class="album">${pics}</div>` : ''}<p class="label">엔딩 뒤에도 계속 함께 살아요. 도감에 엔딩이 기록됐어요.</p>`, [['계속 함께하기', 1]]);
+}
+
+// decorate
+function decoHtml() {
+  const R = G.room, place = W.getPlace();
+  const price = n => n ? `<small>${won(n)}</small>` : '<small>무료</small>';
+  return `<p class="label">${place === 'yard' ? '마당' : '방'}을 꾸며요. 가구를 누르면 돌리기 버튼이 떠요. 끌어서 옮겨요.</p>
+  <div class="row" id="sel-tools" ${selDef ? '' : 'hidden'}><b>${selDef ? esc(selDef.name) : ''}</b><button class="pill ghost" data-rot="1">왼쪽 돌리기</button><button class="pill ghost" data-rot="-1">오른쪽 돌리기</button><button class="pill ghost" id="sel-del">창고에 넣기</button></div>
+  <p class="label">가구 사서 놓기</p>
+  <div class="chips">${CATALOG.map(c => { const st = R.store.filter(t => t === c.id).length; return `<button data-add="${c.id}" class="${st ? 'stock' : G.coins < c.price ? 'poor' : ''}">${c.name}${st ? `<small>창고 ${st}</small>` : price(c.price)}</button>`; }).join('')}</div>
+  ${place === 'room' ? `<p class="label">벽지</p><div class="chips">${WALLS.map(w => `<button data-wall="${w.id}" class="${w.id === R.wall ? 'on' : ''}">${w.name}${R.owned.wall.includes(w.id) ? '<small>보유</small>' : price(w.price)}</button>`).join('')}</div>
+  <p class="label">바닥</p><div class="chips">${FLOORS.map(f => `<button data-floor="${f.id}" class="${f.id === R.floor ? 'on' : ''}">${f.name}${R.owned.floor.includes(f.id) ? '<small>보유</small>' : price(f.price)}</button>`).join('')}</div>` : ''}`;
+}
+let selDef = null;
+W.hooks.onSelect = def => { selDef = def; if (sheetName === 'deco') renderSheet(); };
+
+// shop
+function shopHtml() {
+  const tabs = [['mart', '마트'], ['wear', '옷·액세서리'], ['furn', '가구'], ['salon', '미용실'], ['estate', '부동산']];
+  let inner = '';
+  if (shopTab === 'mart') inner = `<div class="grid3">${GOODS.map(g => `<button class="tile ${G.coins < g.price ? 'off' : ''}" data-buy="${g.id}">${g.name}<small>${esc(g.note)}</small><small>${won(g.price)}코인 · 보유 ${G.bag[g.id] || 0}</small></button>`).join('')}</div>`;
+  if (shopTab === 'wear') {
+    const w = G.wardrobe;
+    inner = `<p class="label">산 옷은 다시 누르면 입히고 벗겨요.</p><div class="grid3">${WEAR.map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; return `<button class="tile ${on ? 'on' : ''} ${!own && G.coins < x.price ? 'off' : ''}" data-wear="${x.id}">${x.name}<small>${own ? (on ? '입는 중' : '보유') : won(x.price) + '코인'}</small></button>`; }).join('')}</div>`;
+  }
+  if (shopTab === 'furn') inner = `<p class="label">가구는 꾸미기에서 사서 바로 놓아요.</p><button class="pill" data-go="deco">꾸미기 열기</button>`;
+  if (shopTab === 'salon') inner = `<p class="label">털이 자라면 덥수룩해져요. 지금 털 길이 ${Math.round(G.pet.hidden.fur * 100)}%</p><button class="pill" data-salon="1">털 다듬기 (200코인)</button>`;
+  if (shopTab === 'estate') inner = `<div class="grid3"><button class="tile ${G.yardOwned ? 'on' : ''}" data-estate="yard">마당<small>${G.yardOwned ? '열림' : '2,000코인'}</small><small>귤나무·풀장·꽃밭</small></button><button class="tile off" disabled>다락방<small>곧 열려요</small></button></div>`;
+  return `<div class="chips" style="margin-bottom:8px">${tabs.map(([id, n]) => `<button data-shoptab="${id}" class="${shopTab === id ? 'on' : ''}">${n}</button>`).join('')}</div>${inner}`;
+}
+
+// more
+function moreHtml() {
+  const tabs = [['status', '상태'], ['album', '앨범'], ['dex', '도감'], ['settings', '설정']];
+  const p = G.pet; let inner = '';
+  if (moreTab === 'status') {
+    const bars = STATS.map(([k, n]) => `<div class="bar"><span>${n}</span><i><em style="width:${Math.round(p.stats[k])}%"></em></i><b>${Math.round(p.stats[k])}</b></div>`).join('');
+    const tr = TRAITS.map(([k, n]) => [n, p.traits[k]]).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]).join(', ');
+    const hearts = '♥'.repeat(Math.max(1, Math.round(p.hidden.bond / 20)));
+    const fav = Object.entries(p.prefs.play).filter(([k]) => !k.startsWith('g_')).sort((a, b) => b[1] - a[1])[0];
+    inner = `<div class="bars">${bars}</div><p class="label">성격: ${esc(tr)} · 유대감 ${hearts} · 체형 ${p.hidden.weight > 0.65 ? '통통' : p.hidden.weight < 0.35 ? '날씬' : '보통'}${fav ? ` · 좋아하는 일: ${esc(ACTS.find(a => a.id === fav[0])?.name || '')}` : ''}</p>
+      <p class="label">대회 ${TIERS[G.contest.tier]} · 우승 ${G.contest.wins}번 · 연속 접속 ${G.day.streak}일</p>`;
+  }
+  if (moreTab === 'album') inner = G.album.length ? `<div class="album">${G.album.slice().reverse().map(a => `<img src="${a.url}" alt="${esc(a.cap || '')}">`).join('')}</div>` : '<p class="label">인증샷과 오늘의 한 컷이 여기에 모여요.</p>';
+  if (moreTab === 'dex') {
+    const all = ENDINGS.filter(e => !e.sp || e.sp === p.sp);
+    inner = `<p class="label">엔딩 ${G.dex.endings.length}/${all.length}</p><div class="chips" style="flex-wrap:wrap">${all.map(e => `<button class="${G.dex.endings.includes(e.id) ? 'on' : ''}">${G.dex.endings.includes(e.id) || !e.hidden ? esc(e.name) : '???'}</button>`).join('')}</div>`;
+  }
+  if (moreTab === 'settings') {
+    const s = G.settings, t = (k, n) => `<button data-set="${k}" class="${s[k] ? 'on' : ''}">${n} ${s[k] ? '켬' : '끔'}</button>`;
+    inner = `<div class="chips" style="flex-wrap:wrap">${t('sound', '소리')}${t('vibe', '진동')}${t('weather', '실제 날씨')}${native ? t('notify', '알림') + t('overlay', '화면 위 펫') : ''}</div>
+      <p class="label">날씨 미리보기</p><div class="chips">${[['auto', '실제'], ['clear', '맑음'], ['rain', '비'], ['snow', '눈'], ['night', '밤']].map(([m, n]) => `<button data-wxm="${m}">${n}</button>`).join('')}</div>
+      <p class="label">다른 폰으로 옮기기</p><div class="row"><button class="pill ghost" id="bk-out">백업 코드 복사</button><button class="pill ghost" id="bk-in">백업 코드 붙여넣기</button></div>
+      <p class="label">처음부터</p><button class="pill ghost" id="reset-all">처음부터 다시 키우기</button>`;
+  }
+  return `<div class="chips" style="margin-bottom:8px">${tabs.map(([id, n]) => `<button data-moretab="${id}" class="${moreTab === id ? 'on' : ''}">${n}</button>`).join('')}</div>${inner}`;
+}
+
+function bindSheet(body) {
+  body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
+  body.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { slotSel = +b.dataset.slot; renderSheet(); });
+  body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { G.day.slots[slotSel] = b.dataset.act; slotSel = Math.min(2, slotSel + 1); W.buzz(6); persist(); renderSheet(); });
+  const rd = body.querySelector('#run-day'); if (rd) rd.onclick = runDay;
+  body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const r = W.addItem(b.dataset.add); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
+  body.querySelectorAll('[data-wall]').forEach(b => b.onclick = () => { const r = W.buyTheme('wall', b.dataset.wall, WALLS.find(w => w.id === b.dataset.wall).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
+  body.querySelectorAll('[data-floor]').forEach(b => b.onclick = () => { const r = W.buyTheme('floor', b.dataset.floor, FLOORS.find(f => f.id === b.dataset.floor).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
+  body.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => W.rotateSel(+b.dataset.rot));
+  const sd = body.querySelector('#sel-del'); if (sd) sd.onclick = () => { W.delSel(); renderSheet(); };
+  body.querySelectorAll('[data-shoptab]').forEach(b => b.onclick = () => { shopTab = b.dataset.shoptab; renderSheet(); });
+  body.querySelectorAll('[data-moretab]').forEach(b => b.onclick = () => { moreTab = b.dataset.moretab; renderSheet(); });
+  body.querySelectorAll('[data-go]').forEach(b => b.onclick = () => openSheet(b.dataset.go));
+  body.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
+    const g = GOODS.find(x => x.id === b.dataset.buy);
+    if (G.coins < g.price) return noMoney(g.price - G.coins, b);
+    G.coins -= g.price; G.bag[g.id] = (G.bag[g.id] || 0) + g.qty; coinFx(-g.price); W.buzz(10); persist(); renderSheet();
+  });
+  body.querySelectorAll('[data-wear]').forEach(b => b.onclick = () => {
+    const x = WEAR.find(w => w.id === b.dataset.wear), w = G.wardrobe;
+    if (!w.owned.includes(x.id)) { if (G.coins < x.price) return noMoney(x.price - G.coins, b); G.coins -= x.price; w.owned.push(x.id); coinFx(-x.price); }
+    if (w.wearing[x.slot] === x.id) delete w.wearing[x.slot]; else w.wearing[x.slot] = x.id;
+    W.rebuildPet(); W.say(w.wearing[x.slot] ? '어때, 잘 어울려?' : '시원하다!'); persist(); renderSheet(); refreshSprites();
+  });
+  body.querySelectorAll('[data-salon]').forEach(b => b.onclick = () => { if (G.coins < 200) return noMoney(200 - G.coins, b); G.coins -= 200; coinFx(-200); sim.careFx(G, 'groom'); W.rebuildPet(); W.say('머리 했어!'); persist(); renderSheet(); });
+  body.querySelectorAll('[data-estate]').forEach(b => b.onclick = () => {
+    if (G.yardOwned) { W.goPlace('yard'); closeSheet(); return; }
+    if (G.coins < 2000) return noMoney(2000 - G.coins, b);
+    G.coins -= 2000; G.yardOwned = true; coinFx(-2000); persist(true); toast('마당이 열렸어요!'); W.goPlace('yard'); closeSheet();
+  });
+  body.querySelectorAll('[data-set]').forEach(b => b.onclick = () => {
+    const k = b.dataset.set; G.settings[k] = !G.settings[k]; persist(); renderSheet();
+    if (k === 'weather') fetchWeather();
+    if (k === 'overlay') native?.setOverlay?.(G.settings.overlay);
+    if (k === 'notify') native?.setNotify?.(G.settings.notify);
+  });
+  body.querySelectorAll('[data-wxm]').forEach(b => b.onclick = () => { W.setWeatherMode(b.dataset.wxm); wxText(); });
+  const bo = body.querySelector('#bk-out'); if (bo) bo.onclick = async () => { const code = exportBackup(G); try { await navigator.clipboard.writeText(code); toast('백업 코드를 복사했어요. 새 폰에서 붙여넣기 하세요.'); } catch (e) { modal(`<p>아래 코드를 길게 눌러 복사하세요.</p><textarea style="width:100%;height:120px;user-select:text">${esc(code)}</textarea>`, [['닫기', 1]]); } };
+  const bi = body.querySelector('#bk-in'); if (bi) bi.onclick = async () => {
+    const r = await modal('<p>백업 코드를 붙여넣어 주세요. 지금 키우는 아이는 덮어써져요.</p><textarea id="bk-txt" style="width:100%;height:120px;user-select:text"></textarea>', [['불러오기', 1], ['취소', 0]]);
+    if (!r) return;
+    try { G = importBackup(lastModalText || ''); persist(true); location.reload(); } catch (e) { toast('코드가 올바르지 않아요'); }
+  };
+  const ra = body.querySelector('#reset-all'); if (ra) ra.onclick = async () => {
+    const r = await modal('<h3>처음부터 다시 키울까요?</h3><p>지금 아이와 집, 코인이 모두 지워지고 되돌릴 수 없어요.</p>', [['지우고 다시 시작', 1], ['취소', 0]]);
+    if (r) { wipe(); location.reload(); }
+  };
+}
+
+// ---------- modal ----------
+let lastModalText = '';
+function modal(html, buttons) {
+  return new Promise(res => {
+    const card = $('modal-card');
+    card.innerHTML = html + `<div class="choices">${buttons.map(([t, v], i) => `<button class="pill ${i ? 'ghost' : ''}" data-v="${i}">${esc(t)}</button>`).join('')}</div>`;
+    $('modal').hidden = false;
+    card.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+      const ta = card.querySelector('textarea'); lastModalText = ta ? ta.value : '';
+      $('modal').hidden = true; W.buzz(6); res(buttons[+b.dataset.v][1]);
+    });
+  });
+}
+
+// ---------- photo ----------
+$('btn-photo').onclick = () => { W.audio(); closeSheet(); W.takePhoto(); };
+function polaroidCanvas(url, frame) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const w = 1080, pad = 54, ih = Math.round((w - pad * 2) * img.height / img.width);
+      const c = document.createElement('canvas'); c.width = w; c.height = ih + pad + 190;
+      const x = c.getContext('2d');
+      x.fillStyle = frame === 'pink' ? '#ffe3ea' : frame === 'film' ? '#1d1a1c' : '#ffffff'; x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(img, pad, pad, w - pad * 2, ih);
+      x.fillStyle = frame === 'film' ? '#f6efe6' : '#3a2a24'; x.font = '64px Jua, sans-serif'; x.textAlign = 'center';
+      const d = new Date();
+      x.fillText(`${G.pet.name} · ${stageOf(G.pet.week).name}`, w / 2, ih + pad + 92);
+      x.font = '40px Jua, sans-serif'; x.fillStyle = frame === 'film' ? '#c9b8a8' : '#9a8178';
+      x.fillText(`${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} · 몽글펫`, w / 2, ih + pad + 150);
+      if (frame === 'pink') { x.fillStyle = '#ff6f8a'; for (const [hx, hy, s] of [[90, 90, 30], [w - 110, 120, 22], [140, ih + 40, 18]]) { x.beginPath(); x.moveTo(hx, hy + s * 0.9); x.bezierCurveTo(hx - s * 1.4, hy, hx - s * 0.6, hy - s, hx, hy - s * 0.3); x.bezierCurveTo(hx + s * 0.6, hy - s, hx + s * 1.4, hy, hx, hy + s * 0.9); x.fill(); } }
+      if (frame === 'film') { x.fillStyle = '#f6efe6'; for (let i = 0; i < 12; i++) { x.fillRect(20, 30 + i * (c.height / 12), 16, 24); x.fillRect(w - 36, 30 + i * (c.height / 12), 16, 24); } }
+      res(c);
+    };
+    img.src = url;
+  });
+}
+async function openPhoto(url) {
+  if (!url) { toast('사진을 찍지 못했어요'); return; }
+  let frame = 'white';
+  const draw = async () => (await polaroidCanvas(url, frame)).toDataURL('image/jpeg', 0.92);
+  let out = await draw();
+  const render = () => {
+    $('modal-card').innerHTML = `<figure class="polaroid"><img src="${out}" alt="인증샷"></figure>
+      <div class="chips" style="justify-content:center;margin-bottom:10px">${[['white', '폴라로이드'], ['pink', '하트'], ['film', '필름']].map(([f, n]) => `<button data-frame="${f}" class="${frame === f ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="choices"><button class="pill" id="ph-save">${native ? '갤러리에 저장' : '사진 저장'}</button><button class="pill mint" id="ph-share">공유하기</button><button class="pill ghost" id="ph-close">닫기</button></div>`;
+    $('modal').hidden = false;
+    $('modal-card').querySelectorAll('[data-frame]').forEach(b => b.onclick = async () => { frame = b.dataset.frame; out = await draw(); render(); });
+    $('ph-save').onclick = () => savePhoto(out);
+    $('ph-share').onclick = () => sharePhoto(out);
+    $('ph-close').onclick = () => { $('modal').hidden = true; };
+  };
+  render();
+  addAlbum(await thumb(url), stageOf(G.pet.week).name);
+  missionDone('photo'); firstReward('photo');
+}
+function thumb(url) {
+  return new Promise(res => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); const s = 240; c.width = c.height = s; const x = c.getContext('2d'); const k = Math.max(s / img.width, s / img.height); x.drawImage(img, (s - img.width * k) / 2, (s - img.height * k) / 2, img.width * k, img.height * k); res(c.toDataURL('image/jpeg', 0.7)); }; img.onerror = () => res(''); img.src = url; });
+}
+async function addAlbum(url, cap) {
+  if (!url) return;
+  if (url.length > 60000) url = await thumb(url);
+  G.album.push({ url, cap, t: Date.now() }); if (G.album.length > 40) G.album.shift(); persist();
+}
+function savePhoto(dataUrl) {
+  const name = `monglepet_${Date.now()}.jpg`;
+  if (native?.saveImage) { const ok = native.saveImage(dataUrl.split(',')[1], name); toast(ok ? '갤러리에 저장했어요' : '저장하지 못했어요'); return; }
+  const a = document.createElement('a'); a.href = dataUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('사진을 내려받았어요');
+}
+async function sharePhoto(dataUrl) {
+  if (native?.shareImage) { native.shareImage(dataUrl.split(',')[1]); return; }
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    const file = new File([blob], 'monglepet.jpg', { type: 'image/jpeg' });
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: '몽글펫 인증샷' });
+    else savePhoto(dataUrl);
+  } catch (e) { /* cancelled */ }
+}
+
+// ---------- place, mission chip, status ----------
+$('btn-place').onclick = () => { W.audio(); if (!G.yardOwned) { toast('가게 > 부동산에서 2,000코인에 마당을 열 수 있어요'); return; } W.goPlace(W.getPlace() === 'yard' ? 'room' : 'yard'); };
+$('mission-chip').onclick = () => openSheet('care');
+$('hud-name').onclick = () => { moreTab = 'status'; openSheet('more'); };
+
+// ---------- gesture training ----------
+let gestureOn = false, gPts = [], gStart = 0, downCount = 0, downT = 0;
+function startGestures() {
+  gestureOn = true; $('gesture').hidden = false;
+  $('gesture-hint').innerHTML = GESTURES.map(g => `<b>${g.name}</b>: ${g.hint}`).join(' · ');
+  W.say('뭐 가르쳐 줄 거야?');
+}
+$('gesture-end').onclick = () => { gestureOn = false; $('gesture').hidden = true; };
+const stageEl = $('stage');
+stageEl.addEventListener('pointerdown', e => { if (!gestureOn) return; gPts = [[e.clientX, e.clientY]]; gStart = performance.now(); }, true);
+stageEl.addEventListener('pointermove', e => {
+  if (!gestureOn || !gPts.length) return;
+  gPts.push([e.clientX, e.clientY]);
+  const d = document.createElement('i'); d.className = 'trail'; const r = stageEl.getBoundingClientRect(); d.style.left = (e.clientX - r.left) + 'px'; d.style.top = (e.clientY - r.top) + 'px'; stageEl.appendChild(d); setTimeout(() => d.remove(), 500);
+}, true);
+stageEl.addEventListener('pointerup', () => {
+  if (!gestureOn || !gPts.length) return;
+  const pts = gPts; gPts = [];
+  const dur = performance.now() - gStart;
+  const [x0, y0] = pts[0], [x1, y1] = pts[pts.length - 1];
+  const dx = x1 - x0, dy = y1 - y0;
+  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  let g = null;
+  if (len < 15 && dur > 450) g = 'paw';
+  else if (len > 160 && Math.hypot(dx, dy) < len * 0.35) g = 'spin';
+  else if (dy > 60 && Math.abs(dx) < dy * 0.7) { const now = performance.now(); downCount = now - downT < 900 ? downCount + 1 : 1; downT = now; g = downCount >= 2 ? 'down' : 'sit'; }
+  if (!g) return;
+  setTimeout(() => {
+    const ok = W.doGesture(g);
+    if (ok) toast(`${GESTURES.find(x => x.id === g).name} 성공!`);
+  }, g === 'sit' ? 450 : 0);
+}, true);
+
+// ---------- real weather (Open-Meteo, no key) ----------
+let wxTemp = null, wxPlace = '협재';
+async function fetchWeather() {
+  if (!G.settings.weather) { W.setRealWeather('clear'); wxTemp = null; wxText(); return; }
+  const go = async (lat, lon) => {
+    try {
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=temperature_2m,weather_code`);
+      const j = await r.json();
+      const c = j.current.weather_code;
+      const w = [71, 73, 75, 77, 85, 86].includes(c) ? 'snow' : (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95 ? 'rain' : 'clear';
+      wxTemp = j.current.temperature_2m; W.setRealWeather(w); wxText();
+    } catch (e) { wxText(); }
+  };
+  const fallback = () => { wxPlace = '협재'; go(33.39, 126.24); };
+  if (native?.getLocation) { const loc = native.getLocation(); if (loc) { const [a, b] = loc.split(',').map(Number); wxPlace = '우리 동네'; return go(a, b); } return fallback(); }
+  if (!navigator.geolocation) return fallback();
+  navigator.geolocation.getCurrentPosition(p => { wxPlace = '우리 동네'; go(p.coords.latitude, p.coords.longitude); }, fallback, { maximumAge: 3.6e6, timeout: 8000, enableHighAccuracy: false });
+}
+
+// ---------- widget & floating pet sprites (APK) ----------
+let spriteTimer = 0;
+function refreshSprites() {
+  if (!native?.setSprites || !G.pet) return;
+  clearTimeout(spriteTimer);
+  spriteTimer = setTimeout(() => {
+    const p = G.pet;
+    const sp = petSprites(p.sp, p.breed, { coat: p.coat, eye: p.eye, g: Math.max(0.3, Math.min(1, 0.3 + p.week / 74)), weight: p.hidden.weight, outfit: G.wardrobe.wearing });
+    if (sp) native.setSprites(JSON.stringify(sp));
+  }, 800);
+}
+window.monglePetAction = (kind) => { // called by the Android widget buttons
+  if (!G.pet) return;
+  sim.tick(G);
+  if (kind === 'feed') { sim.careFx(G, 'feed'); W.say('위젯 밥 맛있어!'); }
+  if (kind === 'pet') { sim.careFx(G, 'pet'); W.trick('belly', 3); }
+  if (G.day.widget < 3) { G.day.widget++; give(5); }
+  hud(); persist(true);
+};
+
+// ---------- adoption ----------
+const AD = { sp: 'dog', breed: 'pom', coat: 0, eye: 0, name: '' };
+function adoptStep(step) {
+  const el = $('adopt'); el.hidden = false;
+  if (step === 1) {
+    el.innerHTML = `<h1>귤밭 입양센터</h1><p>함께 살 아이를 골라 주세요. 갓난아기 때부터 키워요.</p>
+      <div class="breeds"><button class="breed" data-sp="dog"><img alt="" src="${portrait('dog', 'pom')}"><b>강아지</b></button><button class="breed" data-sp="cat"><img alt="" src="${portrait('cat', 'cheese')}"><b>고양이</b></button></div>`;
+    el.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { AD.sp = b.dataset.sp; AD.breed = BREEDS[AD.sp][0].id; AD.coat = 0; adoptStep(2); });
+  }
+  if (step === 2) {
+    el.innerHTML = `<h1>품종 고르기</h1><p>${AD.sp === 'dog' ? '강아지' : '고양이'} ${BREEDS[AD.sp].length}종이 기다려요.</p>
+      <div class="breeds">${BREEDS[AD.sp].map(b => `<button class="breed ${AD.breed === b.id ? 'on' : ''}" data-b="${b.id}"><img alt="" src="${portrait(AD.sp, b.id)}"><b>${b.name}</b></button>`).join('')}</div>
+      <div class="row" style="margin-top:14px"><button class="pill ghost" id="ad-back">뒤로</button><button class="pill" id="ad-next">다음</button></div>`;
+    el.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { AD.breed = b.dataset.b; AD.coat = 0; el.querySelectorAll('[data-b]').forEach(x => x.classList.toggle('on', x === b)); });
+    $('ad-back').onclick = () => adoptStep(1); $('ad-next').onclick = () => adoptStep(3);
+  }
+  if (step === 3) {
+    const br = BREEDS[AD.sp].find(b => b.id === AD.breed);
+    const draw = () => { $('ad-prev').src = portrait(AD.sp, AD.breed, { coat: AD.coat, eye: AD.eye }); };
+    el.innerHTML = `<h1>${br.name} 꾸미기</h1><p>털색과 눈 색을 골라요.</p><img id="ad-prev" class="preview" alt="미리 보기">
+      <p class="label">털색</p><div class="chips">${br.coats.map((c, i) => `<button data-coat="${i}" class="${AD.coat === i ? 'on' : ''}">${c[0]}</button>`).join('')}</div>
+      <p class="label">눈 색</p><div class="chips">${EYES.map((c, i) => `<button data-eye="${i}" class="${AD.eye === i ? 'on' : ''}">${c[0]}</button>`).join('')}</div>
+      <div class="row" style="margin-top:14px"><button class="pill ghost" id="ad-back">뒤로</button><button class="pill" id="ad-next">다음</button></div>`;
+    draw();
+    el.querySelectorAll('[data-coat]').forEach(b => b.onclick = () => { AD.coat = +b.dataset.coat; el.querySelectorAll('[data-coat]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+    el.querySelectorAll('[data-eye]').forEach(b => b.onclick = () => { AD.eye = +b.dataset.eye; el.querySelectorAll('[data-eye]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+    $('ad-back').onclick = () => adoptStep(2); $('ad-next').onclick = () => adoptStep(4);
+  }
+  if (step === 4) {
+    el.innerHTML = `<h1>이름 지어 주기</h1><p>불러 줄 이름이에요. 나중에 바꿀 수 없으니 예쁘게 지어 주세요.</p><img class="preview" alt="" src="${portrait(AD.sp, AD.breed, { coat: AD.coat, eye: AD.eye }, 'happy')}">
+      <input id="ad-name" class="namein" maxlength="8" placeholder="예: 몽이" autocomplete="off">
+      <div class="row" style="margin-top:14px"><button class="pill ghost" id="ad-back">뒤로</button><button class="pill" id="ad-done">데려오기</button></div>`;
+    $('ad-back').onclick = () => adoptStep(3);
+    $('ad-done').onclick = () => {
+      const name = $('ad-name').value.trim().slice(0, 8);
+      if (!name) { $('ad-name').classList.add('shake'); setTimeout(() => $('ad-name').classList.remove('shake'), 400); return; }
+      AD.name = name;
+      G.pet = newPet(AD);
+      if (!G.dex.breeds.includes(AD.breed)) G.dex.breeds.push(AD.breed);
+      sim.newDay(G);
+      persist(true);
+      el.hidden = true;
+      startGame(true);
+    };
+  }
+}
+
+// ---------- boot ----------
+let started = false;
+function startGame(fresh) {
+  if (started) return; started = true;
+  const p = G.pet;
+  const t = sim.tick(G);
+  const nd = sim.newDay(G);
+  W.initWorld(G);
+  if (t.poops) W.addPoops(t.poops);
+  hud(); wxText(); fetchWeather(); refreshSprites();
+  setInterval(fetchWeather, 30 * 60 * 1000);
+  setInterval(() => { const r = sim.tick(G); if (r.poops) W.addPoops(r.poops); const nd2 = sim.newDay(G); if (nd2) { coinFx(nd2.gift); toast(`새 하루! 첫 인사 +${nd2.gift}`); } hud(); wxText(); persist(); }, 60 * 1000);
+  setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);
+  if (fresh) setTimeout(() => modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 돌보기에서 젖병을 주고, 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]), 600);
+  else if (nd) setTimeout(() => { coinFx(nd.gift); toast(nd.streak % 7 === 0 ? `7일 연속! 선물 +${nd.gift}` : `새 하루! 첫 인사 +${nd.gift}`); }, 1200);
+  native?.ready?.();
+}
+window.addEventListener('pagehide', () => { if (G.pet) G.pet.lastSeen = Date.now(); persist(true); });
+setTimeout(() => {
+  $('loading').hidden = true;
+  if (!G.pet) adoptStep(1); else startGame(false);
+}, 50);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+export { G };

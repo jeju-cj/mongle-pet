@@ -1,0 +1,1130 @@
+// 3D world: room/yard, the pet's body language and brain, touch, care props, decorating, weather and time.
+import * as THREE from 'three';
+import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+import { LOOK, mat, ball, lerp } from './lib.js';
+import { BREEDS, buildPet, applyPose } from './model.js';
+import { ROOM, WALLS, FLOORS, CATALOG, buildShell, buildYard, makeFurniture } from './room.js';
+import { stageOf, growthOf } from './data.js';
+
+LOOK.id = 'A';
+let G = null; // the save
+let RM = null; // G.room
+const H0 = {};
+export const hooks = H0; // onCoins(n), onSpend(n), onMission(id), onSelect(item), onMood(v), onSnap(dataUrl), onBelly(), onTap(kind)
+let place = 'room';
+const curItems = () => (place === 'room' ? RM.items : RM.yardItems);
+function persist() { H0.onSave?.(); }
+const S = { look: 'A' };
+const stageEl = document.getElementById('stage');
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 80);
+
+const hemi = new THREE.HemisphereLight(0xfff4ea, 0xd9c8ff, 0.7);
+const sun = new THREE.DirectionalLight(0xfff2dc, 2.4);
+sun.position.set(2.5, 6, 5); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -4; sun.shadow.camera.right = 4; sun.shadow.camera.top = 4; sun.shadow.camera.bottom = -4;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 16; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 4;
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.6); fill.position.set(-4, 3, 2);
+const amb = new THREE.AmbientLight(0xffffff, 0);
+scene.add(hemi, sun, sun.target, fill, amb);
+
+function applyLookLights() {
+  if (S.look === 'C') {
+    scene.environment = null; hemi.intensity = 0.2; sun.intensity = 2.6; fill.intensity = 0.4; amb.intensity = 1.0;
+    renderer.toneMapping = THREE.NoToneMapping;
+  } else {
+    scene.environment = envTex; hemi.intensity = S.look === 'B' ? 0.8 : 0.6; sun.intensity = 2.3; fill.intensity = 0.55; amb.intensity = 0;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  }
+}
+
+// ---------- camera rig ----------
+const cam = { yaw: 0.55, pitch: 0.36, r: 5, tx: 0, ty: 0.6, tz: 0, goal: { r: 5, pitch: 0.36 } };
+let portrait = true;
+function resize() {
+  const w = stageEl.clientWidth, h = stageEl.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; portrait = w / h < 0.9;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stageEl);
+function updateCamera(dt) {
+  const decoMode = mode === 'deco';
+  const gr = decoMode ? (portrait ? 13.5 : 10.5) : (portrait ? 8.2 : 6.6);
+  const gp = decoMode ? 0.62 : 0.4;
+  cam.r += (gr - cam.r) * Math.min(1, dt * 3);
+  cam.pitch += (gp - cam.pitch) * Math.min(1, dt * 3);
+  let gx = 0, gy = 0.45, gz = 0;
+  if (!decoMode && pet) { const p = pet.root.position; gx = p.x * 0.85; gz = p.z * 0.85; gy = 0.55 * pet.scale + 0.15; }
+  cam.tx += (gx - cam.tx) * Math.min(1, dt * 2.5); cam.ty += (gy - cam.ty) * Math.min(1, dt * 2.5); cam.tz += (gz - cam.tz) * Math.min(1, dt * 2.5);
+  const cp = Math.cos(cam.pitch);
+  camera.position.set(cam.tx + Math.sin(cam.yaw) * cp * cam.r, cam.ty + Math.sin(cam.pitch) * cam.r, cam.tz + Math.cos(cam.yaw) * cp * cam.r);
+  camera.lookAt(cam.tx, cam.ty, cam.tz);
+}
+
+// ---------- world ----------
+let shell = null, furn = new THREE.Group(), pet = null;
+scene.add(furn);
+function buildWorld() {
+  LOOK.id = S.look;
+  applyLookLights();
+  if (shell) scene.remove(shell);
+  shell = place === 'room' ? buildShell(RM) : buildYard(RM); scene.add(shell);
+  rebuildFurniture();
+  rebuildPet();
+  wx.skyTex = null; applyTimeLight();
+}
+function rebuildFurniture() {
+  scene.remove(furn); furn = new THREE.Group(); scene.add(furn);
+  for (const it of curItems()) furn.add(makeFurniture(it));
+  if (selected) selected = furn.children.find(f => f.userData.item.uid === selected.userData.item.uid) || null;
+  markSelected();
+  if (typeof applyTimeLight === 'function' && pet) applyTimeLight();
+}
+export function rebuildPet() {
+  const keep = pet ? { x: pet.root.position.x, z: pet.root.position.z, ry: pet.root.rotation.y } : { x: 0.3, z: 0.7, ry: 0.4 };
+  if (pet) scene.remove(pet.root);
+  const p = G.pet;
+  const week = p.week;
+  const old = week > 364 ? Math.min(1, (week - 364) / 200) : 0;
+  pet = buildPet(p.sp, p.breed, null, { coat: p.coat, eye: p.eye, g: growthOf(week), weight: p.hidden.weight, dirt: p.hidden.dirt, old, outfit: G.wardrobe.wearing, fur: p.hidden.fur });
+  pet.root.position.set(keep.x, 0, keep.z); pet.root.rotation.y = keep.ry;
+  scene.add(pet.root);
+  ai = { mode: 'idle', t: 1.5, sit: 0, lie: 0, walk: 0, walkAmp: 0 };
+  act = null;
+  H0.onPet?.();
+}
+
+// ---------- particles ----------
+function spriteTex(draw) {
+  const c = document.createElement('canvas'); c.width = c.height = 64; draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const heartTex = spriteTex(x => {
+  x.fillStyle = '#ff5f7e'; x.beginPath(); x.moveTo(32, 54);
+  x.bezierCurveTo(4, 36, 6, 12, 22, 12); x.bezierCurveTo(28, 12, 32, 18, 32, 22);
+  x.bezierCurveTo(32, 18, 36, 12, 42, 12); x.bezierCurveTo(58, 12, 60, 36, 32, 54); x.fill();
+  x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.ellipse(22, 22, 5, 3, -0.6, 0, 7); x.fill();
+});
+const starTex = spriteTex(x => {
+  x.fillStyle = '#ffd34d'; x.beginPath();
+  for (let i = 0; i < 10; i++) { const r = i % 2 ? 11 : 26, a = -Math.PI / 2 + i * Math.PI / 5; x.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+  x.fill();
+});
+const zTex = spriteTex(x => { x.fillStyle = '#7a8cff'; x.font = 'bold 44px sans-serif'; x.textAlign = 'center'; x.fillText('z', 32, 46); });
+const crumbTex = spriteTex(x => { x.fillStyle = '#b5743e'; x.beginPath(); x.arc(32, 32, 20, 0, 7); x.fill(); });
+const parts = [];
+function burst(pos, tex, n, spd = 1, size = 0.22, floaty = false) {
+  for (let i = 0; i < n; i++) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    s.position.copy(pos);
+    const sz = size * (0.7 + Math.random() * 0.6); s.scale.set(sz, sz, 1);
+    const a = Math.random() * Math.PI * 2;
+    s.userData = { v: floaty ? new THREE.Vector3(0.15, 0.5, 0) : new THREE.Vector3(Math.cos(a) * 0.9 * spd, (1.4 + Math.random() * 1.2) * spd, Math.sin(a) * 0.5 * spd), life: 1, sz, floaty };
+    scene.add(s); parts.push(s);
+  }
+}
+
+// ---------- sound & haptics ----------
+let ac = null;
+function audio() {
+  if (G && G.settings && G.settings.sound === false) return null;
+  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
+  if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+  return ac;
+}
+function tone(f0, f1, dur, type = 'sine', vol = 0.18) {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), gN = a.createGain(), t = a.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  gN.gain.setValueAtTime(0.0001, t); gN.gain.exponentialRampToValueAtTime(vol, t + 0.015); gN.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(gN).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol = 0.12, freq = 900) {
+  const a = audio(); if (!a) return;
+  const len = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = a.createBufferSource(), f = a.createBiquadFilter(), gN = a.createGain();
+  src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; gN.gain.value = vol;
+  src.connect(f).connect(gN).connect(a.destination); src.start();
+}
+const sfx = {
+  boop: () => tone(520, 880, 0.12, 'sine', 0.2),
+  happy: () => { if (pet?.cat) { tone(700, 1100, 0.18, 'triangle', 0.12); setTimeout(() => tone(1000, 650, 0.25, 'triangle', 0.1), 150); } else { tone(600, 1250, 0.09, 'square', 0.06); setTimeout(() => tone(700, 1400, 0.09, 'square', 0.06), 110); } },
+  chomp: () => noise(0.07, 0.25, 700),
+  pop: () => tone(300, 900, 0.08, 'sine', 0.15),
+  place: () => { tone(220, 160, 0.1, 'sine', 0.2); noise(0.05, 0.1, 400); },
+  shutter: () => { noise(0.04, 0.3, 2500); setTimeout(() => noise(0.05, 0.2, 1800), 60); },
+  purr: () => { for (let i = 0; i < 6; i++) setTimeout(() => noise(0.09, 0.05, 140), i * 110); }
+};
+function buzz(ms) { if (G && G.settings && G.settings.vibe === false) return; try { navigator.vibrate?.(ms); } catch (e) { /* not allowed */ } }
+
+// ---------- pet brain ----------
+let ai = { mode: 'idle', t: 1, sit: 0, lie: 0, walk: 0, walkAmp: 0 };
+let dreamT = 0;
+let act = null, happyT = 0, jumpT = 0, wagBoost = 0, callT = 0, mood = 0.4, blinkT = 2, attendT = 0;
+const look = { x: 0, y: 0 };
+const H = ROOM.half - 0.45;
+function blocked(x, z, pad = 0.3) {
+  if (Math.abs(x) > H || Math.abs(z) > H) return true;
+  for (const o of shell?.userData.obstacles || []) if (Math.hypot(x - o.x, z - o.z) < o.r + pad) return true;
+  for (const f of furn.children) {
+    const d = f.userData.def; if (d.walk) continue;
+    if (Math.hypot(x - f.position.x, z - f.position.z) < d.r + pad) return true;
+  }
+  return false;
+}
+function freeSpot(tries = 30) {
+  for (let i = 0; i < tries; i++) {
+    const x = (Math.random() * 2 - 1) * H, z = lerp(-H * 0.6, H, Math.random());
+    if (!blocked(x, z)) return { x, z };
+  }
+  return { x: 0.3, z: 0.8 };
+}
+function bedSpot() {
+  const b = furn.children.find(f => f.userData.def.spot === 'sleep');
+  return b ? { x: b.position.x, z: b.position.z } : null;
+}
+function goTo(x, z, then, speed = 1) { ai.mode = 'walk'; ai.goal = { x, z }; ai.then = then; ai.speed = speed; }
+function think() {
+  if (pet.newborn) { ai.mode = 'sleep'; ai.t = 5; return; }
+  if (Math.random() < 0.3 && rhythmTrick()) return;
+  const r = Math.random();
+  const bed = bedSpot();
+  if (curWx().phase === 'night' && r < 0.7) { if (bed) goTo(bed.x, bed.z, () => { ai.mode = 'sleep'; ai.t = 12; }); else { ai.mode = 'sleep'; ai.t = 12; } return; }
+  if (r < 0.1 && bed) goTo(bed.x, bed.z, () => { ai.mode = 'sleep'; ai.t = 6 + Math.random() * 4; const b = furn.children.find(f => f.userData.def.spot === 'sleep'); if (b) remember('spot', b.userData.item.type); });
+  else if (r < 0.42) { const s = freeSpot(); goTo(s.x, s.z, () => { ai.mode = 'idle'; ai.t = 1 + Math.random() * 2; }); }
+  else if (r < 0.52) { const s = freeSpot(); goTo(s.x, s.z, () => trick('sniff', 2.2), 0.55); }
+  else if (r < 0.64) { ai.mode = 'sit'; ai.t = 2.5 + Math.random() * 2; }
+  else if (r < 0.71) trick('yawn', 2);
+  else if (r < 0.77) trick('stretch', 2.4);
+  else if (r < 0.83) trick('scratch', 2);
+  else if (r < 0.89) trick(pet.cat ? 'groom' : 'spin', 2);
+  else if (r < 0.95) zoomies(4);
+  else { ai.mode = 'idle'; ai.t = 2; }
+}
+function trick(name, dur) { ai.mode = 'trick'; ai.trick = name; ai.t = dur; ai.tt = 0;
+  if (name === 'yawn') setTimeout(() => tone(500, 260, 0.6, 'sine', 0.05), 400);
+  if (name === 'spin') say(pet.cat ? '' : '꼬리 잡을 거야!');
+  if (name === 'belly') { say(pet.cat ? '골골골…' : '배 만져 줘!'); sfx.happy(); }
+  if (name === 'bow') { sfx.happy(); }
+}
+function zoomies(n) {
+  if (n <= 0) { ai.mode = 'idle'; ai.t = 1.5; say('헥헥…'); return; }
+  const s = freeSpot(); goTo(s.x, s.z, () => zoomies(n - 1), 3.4);
+  if (n === 4) { say(pet.cat ? '우다다다!' : '신난다!'); tone(800, 1200, 0.1, 'square', 0.05); }
+}
+function faceTo(yaw, dt, k = 6) {
+  let d = yaw - pet.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
+  const step = d * Math.min(1, dt * k);
+  pet.root.rotation.y += step;
+  if (Math.abs(d) > 0.35 && ai.mode !== 'walk' && ai.mode !== 'sleep') { ai.turn = 0.4; ai.walk += Math.abs(step) * 6; }
+}
+function camYawForPet() {
+  return Math.atan2(camera.position.x - pet.root.position.x, camera.position.z - pet.root.position.z);
+}
+
+// ---------- interaction ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let drag = null, mode = 'care', selected = null, taps = [];
+function setNdc(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+}
+function hitPet() {
+  const h = ray.intersectObject(pet.root, true)[0]; if (!h) return null;
+  let o = h.object, part = 'body';
+  while (o) { if (o.userData.part) { part = o.userData.part; break; } if (o === pet.root) break; o = o.parent; }
+  return { part, point: h.point };
+}
+function hitFurniture() {
+  const h = ray.intersectObjects(furn.children, true)[0];
+  return h ? h.object.userData.furniture : null;
+}
+canvas.addEventListener('pointerdown', e => {
+  audio(); setNdc(e);
+  canvas.setPointerCapture?.(e.pointerId);
+  look.x = ndc.x; look.y = ndc.y;
+  if (mode === 'deco') {
+    const f = hitFurniture();
+    if (f) { selected = f; markSelected(); drag = { kind: 'move', f, moved: false }; sfx.pop(); buzz(8); return; }
+    selected = null; markSelected();
+  } else {
+    const mk = hitMark();
+    if (mk && !(act && (act.kind === 'bath' || act.kind === 'brush'))) { cleanMark(mk); return; }
+    const h = hitPet();
+    if (h && act && (act.kind === 'bath' || act.kind === 'brush')) { drag = { kind: 'rub', x: e.clientX, y: e.clientY }; rubAt(h.point); return; }
+    if (h) {
+      drag = { kind: 'pet', x: e.clientX, y: e.clientY, part: h.part, acc: 0 };
+      if (ai.mode === 'trick' && ai.trick === 'sulk') { ai.trick = null; ai.mode = 'idle'; ai.t = 2; happyT = 1.5; say('…헤헤, 다시 좋아'); }
+      attendT = 3; if (ai.mode === 'walk' || ai.mode === 'sleep') { ai.mode = 'idle'; ai.t = 3; }
+      if (h.part !== 'head') {
+        const now = performance.now(); taps = taps.filter(x => now - x < 1500); taps.push(now);
+        if (ai.mode === 'trick' && ai.trick === 'belly') { ai.t = Math.max(ai.t, 2.5); happyT = 1; buzz(8); burst(h.point, heartTex, 2, 0.7, 0.2); addMood(0.06); if (Math.random() < 0.4) pet.cat ? sfx.purr() : sfx.pop(); }
+        else if (taps.length >= 3 && !pet.newborn) { taps = []; trick('belly', 4); buzz([10, 30, 10]); }
+        else { jumpT = 1; sfx.boop(); buzz(12); burst(h.point, starTex, 4, 0.8, 0.16); addMood(0.04); }
+      }
+      return;
+    }
+  }
+  drag = { kind: 'orbit', x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('pointermove', e => {
+  if (!pet) return;
+  setNdc(e); look.x = ndc.x; look.y = ndc.y;
+  if (!drag) return;
+  if (drag.kind === 'orbit') {
+    cam.yaw = Math.max(-0.2, Math.min(1.75, cam.yaw - (e.clientX - drag.x) * 0.006));
+    drag.x = e.clientX; drag.y = e.clientY;
+  } else if (drag.kind === 'move') {
+    const p = new THREE.Vector3();
+    if (ray.ray.intersectPlane(floorPlane, p)) {
+      const lim = ROOM.half - drag.f.userData.def.r * 0.6;
+      const x = Math.round(Math.max(-lim, Math.min(lim, p.x)) * 4) / 4, z = Math.round(Math.max(-lim, Math.min(lim, p.z)) * 4) / 4;
+      if (x !== drag.f.position.x || z !== drag.f.position.z) { drag.f.position.x = x; drag.f.position.z = z; drag.moved = true; buzz(3); }
+    }
+  } else if (drag.kind === 'rub') {
+    const h = hitPet();
+    if (h && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 12) { drag.x = e.clientX; drag.y = e.clientY; rubAt(h.point); }
+  } else if (drag.kind === 'pet') {
+    const h = hitPet();
+    if (h && h.part === 'head') {
+      drag.acc += Math.hypot(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY;
+      happyT = Math.max(happyT, 0.6); wagBoost = 1; attendT = 3;
+      if (drag.acc > 70) {
+        drag.acc = 0; buzz(6); addMood(0.035);
+        burst(h.point.clone().add(new THREE.Vector3(0, 0.15, 0)), heartTex, 1, 0.6, 0.2);
+        if (Math.random() < 0.25) pet.cat ? sfx.purr() : sfx.pop();
+      }
+    }
+  }
+});
+function endDrag() {
+  if (drag?.kind === 'move') {
+    const it = drag.f.userData.item; it.x = drag.f.position.x; it.z = drag.f.position.z;
+    if (drag.moved) { sfx.place(); burst(drag.f.position.clone().add(new THREE.Vector3(0, 0.1, 0)), starTex, 5, 0.6, 0.15); }
+    persist();
+  }
+  drag = null;
+}
+canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerleave', () => { look.x *= 0.5; look.y *= 0.5; });
+
+function addMood(v) {
+  const before = mood;
+  mood = Math.min(1, mood + v);
+  if (before < 1 && mood >= 1) {
+    burst(pet.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), heartTex, 14, 1.2, 0.26);
+    sfx.happy(); buzz([20, 40, 30]); say(pet.cat ? '고롱고롱~' : '헥헥 좋아!'); H0.onCare?.('pet'); autoShot();
+    happyT = 2; mood = 0.55;
+    if (!pet.newborn && !act) setTimeout(() => trick('belly', 4), 600);
+  }
+  H0.onMood?.(mood);
+}
+let sayTimer = 0;
+function say(t) {
+  const b = document.getElementById('bubble'); b.textContent = t; b.hidden = false;
+  b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+  clearTimeout(sayTimer); sayTimer = setTimeout(() => { b.hidden = true; }, 1700);
+}
+
+// ---------- props ----------
+function makeBowl() {
+  const g = new THREE.Group();
+  const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(0.26, 0), new THREE.Vector2(0.3, 0.13), new THREE.Vector2(0.27, 0.14), new THREE.Vector2(0.22, 0.04), new THREE.Vector2(0, 0.04)];
+  const bowl = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), mat(0xff7f7f, { gloss: true }));
+  bowl.material.side = THREE.DoubleSide; bowl.castShadow = true; g.add(bowl);
+  g.userData.kibble = [];
+  for (let i = 0; i < 14; i++) {
+    const k = ball(0xb5743e, 0.04, 0.03, 0.04, { lo: true });
+    const a = Math.random() * Math.PI * 2, rr = Math.random() * 0.17;
+    k.position.set(Math.cos(a) * rr, 0.07 + Math.random() * 0.03, Math.sin(a) * rr); k.userData.noOutline = true;
+    g.add(k); g.userData.kibble.push(k);
+  }
+  g.scale.setScalar(Math.max(0.75, pet.scale));
+  return g;
+}
+function makeBottle() {
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.26, 8, 20), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.15, clearcoat: 1, transparent: true, opacity: 0.6 }));
+  const milk = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.18, 8, 16), mat(0xfffbf2)); milk.position.y = -0.04;
+  const tip = ball(0xffc9a8, 0.05, 0.08, 0.05); tip.position.y = 0.24;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.025, 8, 24), mat(0x7fc8ff)); ring.rotation.x = Math.PI / 2; ring.position.y = 0.16;
+  g.add(b, milk, tip, ring); g.userData.milk = milk;
+  return g;
+}
+function makeToyBall() {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 28, 20), mat(0x7ad3a8, { gloss: true })); m.castShadow = true;
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.014, 8, 32), mat(0xffffff)); band.userData.noOutline = true;
+  m.add(band);
+  return m;
+}
+let prop = null;
+function clearProp() { if (prop) { scene.remove(prop); prop = null; } }
+
+// ---------- actions ----------
+function frontOf(dist) {
+  const y = pet.root.rotation.y;
+  return { x: pet.root.position.x + Math.sin(y) * dist, z: pet.root.position.z + Math.cos(y) * dist };
+}
+function feed() {
+  if (act || mode !== 'care') return;
+  audio(); ai.mode = 'busy';
+  if (pet.newborn) { prop = makeBottle(); scene.add(prop); act = { kind: 'bottle', t: 0 }; }
+  else {
+    pet.root.rotation.y = camYawForPet() + 0.9;
+    prop = makeBowl(); scene.add(prop); act = { kind: 'eat', t: 0, eaten: 0 };
+  }
+  sfx.pop();
+}
+function callName() {
+  if (mode !== 'care') return;
+  audio(); sfx.happy(); buzz(15);
+  say(pet.newborn ? '(쿨쿨… 귀만 쫑긋)' : (G.pet.name + '!  ' + (pet.cat ? '냥?' : '멍!')));
+  addMood(0.05);
+  if (pet.newborn || act) { callT = 1.4; return; }
+  // run toward the camera side of the room, then hop
+  const cx = camera.position.x, cz = camera.position.z;
+  const d = Math.hypot(cx, cz) || 1;
+  let tx = cx / d * 1.4, tz = cz / d * 1.4;
+  if (blocked(tx, tz)) { const s = freeSpot(); tx = s.x; tz = s.z; }
+  goTo(tx, tz, () => { trick('bow', 1.8); callT = 1.4; attendT = 3; }, 2.2);
+}
+function throwBall() {
+  if (act || mode !== 'care') return;
+  audio();
+  if (pet.newborn) { say('아직 너무 아기예요'); return; }
+  const s = freeSpot();
+  const from = pet.root.position.clone();
+  prop = makeToyBall(); scene.add(prop);
+  act = { kind: 'ball', t: 0, from, to: s, home: { x: from.x, z: from.z } };
+  ai.mode = 'busy'; sfx.pop(); buzz(8);
+}
+function updateAct(dt) {
+  act.t += dt;
+  if (['water', 'snack', 'bath', 'brush'].includes(act.kind)) { act.t -= 0; return updateCare(dt); }
+  const P = pet, root = P.root;
+  if (act.kind === 'eat') {
+    const fp = frontOf(0.62 * P.scale + 0.25);
+    prop.position.set(fp.x, act.t < 0.4 ? lerp(1.2, 0, act.t / 0.4) : 0, fp.z);
+    if (act.t < 0.6) return 0;
+    const c = (act.t - 0.6) * 3.2;
+    if (Math.floor(c) > act.eaten && act.eaten < 7) {
+      for (let i = 0; i < 2; i++) { const k = prop.userData.kibble[act.eaten * 2 + i]; if (k) k.visible = false; }
+      act.eaten++; sfx.chomp(); buzz(5);
+      burst(prop.position.clone().add(new THREE.Vector3(0, 0.15, 0)), crumbTex, 2, 0.4, 0.06);
+    }
+    if (act.eaten >= 7) {
+      if (!act.done) { act.done = act.t; happyT = 1.4; addMood(0.12); H0.onCare?.(act.food || 'feed'); sfx.happy(); say(P.cat ? '냠냠 다 먹었다냥' : '냠냠 다 먹었어!'); burst(P.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), heartTex, 6, 1, 0.22); }
+      const out = (act.t - act.done) / 0.6;
+      prop.position.y = out * 1.5; prop.scale.setScalar(Math.max(0.01, 1 - out) * Math.max(0.75, P.scale));
+      if (out >= 1) { clearProp(); act = null; ai.mode = 'idle'; ai.t = 1.5; }
+      return Math.max(0, 1 - out * 2);
+    }
+    return 0.75 + Math.sin(c * Math.PI * 2) * 0.25;
+  }
+  if (act.kind === 'bottle') {
+    const hp = P.head.getWorldPosition(new THREE.Vector3());
+    const fp = frontOf(0.35);
+    const k = Math.min(1, act.t / 0.6);
+    prop.position.set(lerp(fp.x + 0.8, fp.x, k), hp.y + 0.05, lerp(fp.z + 0.4, fp.z, k));
+    prop.rotation.z = lerp(0, 1.1, k); prop.rotation.y = P.root.rotation.y;
+    if (act.t > 0.6 && act.t < 3) {
+      prop.userData.milk.scale.y = Math.max(0.1, 1 - (act.t - 0.6) / 2.4);
+      if (Math.floor(act.t * 3) !== act.last) { act.last = Math.floor(act.t * 3); tone(220, 180, 0.06, 'sine', 0.08); }
+    }
+    if (act.t >= 3 && !act.done) { act.done = true; addMood(0.12); H0.onCare?.(act.food || 'feed'); happyT = 1; say('꺼억~ (트림)'); burst(hp.clone().add(new THREE.Vector3(0, 0.25, 0)), heartTex, 5, 0.8, 0.2); }
+    if (act.t > 3.6) { clearProp(); act = null; ai.mode = 'sleep'; ai.t = 5; }
+    return 0;
+  }
+  if (act.kind === 'ball') {
+    const T = act.t;
+    if (T < 0.9) {
+      const k = T / 0.9;
+      prop.position.set(lerp(act.from.x, act.to.x, k), 0.12 + Math.sin(k * Math.PI) * 1.6, lerp(act.from.z, act.to.z, k));
+      faceTo(Math.atan2(prop.position.x - root.position.x, prop.position.z - root.position.z), dt, 8);
+      if (T + dt >= 0.9) { tone(180, 120, 0.08, 'sine', 0.15); buzz(8); }
+      return 0;
+    }
+    if (!act.phase) {
+      act.phase = 'fetch'; ai.mode = 'walk'; ai.goal = { x: act.to.x, z: act.to.z }; ai.speed = 2.6;
+      ai.then = () => { act.phase = 'return'; sfx.pop(); buzz(10); ai.mode = 'walk'; ai.goal = act.home; ai.speed = 2.2; ai.then = () => { act.phase = 'drop'; act.dropT = act.t; ai.mode = 'busy'; }; };
+    }
+    if (act.phase === 'return') {
+      prop.position.copy(P.head.localToWorld(new THREE.Vector3(0, -P.dims.headR * 0.45, P.dims.headR * 1.05)));
+    }
+    if (act.phase === 'drop') {
+      faceTo(camYawForPet(), dt, 6);
+      if (!act.done) { act.done = true; happyT = 1.5; jumpT = 1; addMood(0.15); H0.onCare?.('play'); sfx.happy(); say(P.cat ? '또 던져 줘냥!' : '또 던져 줘!'); burst(P.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), heartTex, 8, 1, 0.22); const fp = frontOf(0.6); prop.position.set(fp.x, 0.12, fp.z); }
+      if (act.t - act.dropT > 1.6) { clearProp(); act = null; ai.mode = 'idle'; ai.t = 2; }
+    }
+    return 0;
+  }
+  return 0;
+}
+
+// ---------- photo mode ----------
+function takePhoto() {
+  if (mode !== 'care') return;
+  audio(); attendT = 4; ai.mode = 'sit'; ai.t = 4; happyT = 1.2;
+  say(pet.cat ? '찰칵! 예쁘게 나왔냥?' : '찰칵! 잘 나왔어?');
+  setTimeout(() => {
+    sfx.shutter(); buzz(30);
+    stageEl.classList.add('flash'); setTimeout(() => stageEl.classList.remove('flash'), 250);
+    renderer.render(scene, camera);
+    let url = '';
+    try { url = canvas.toDataURL('image/jpeg', 0.92); } catch (e) { url = ''; }
+    H0.onSnap?.(url);
+  }, 700);
+}
+
+// ---------- deco mode ----------
+let selRing = null;
+function markSelected() {
+  if (selRing) { selRing.parent?.remove(selRing); selRing = null; }
+  H0.onSelect?.(selected ? selected.userData.def : null);
+  if (!selected) return;
+  const r = selected.userData.def.r;
+  selRing = new THREE.Mesh(new THREE.RingGeometry(r + 0.05, r + 0.12, 48), new THREE.MeshBasicMaterial({ color: 0xff6f61, transparent: true, opacity: 0.9, depthWrite: false }));
+  selRing.rotation.x = -Math.PI / 2; selRing.position.y = 0.04; selRing.userData.noOutline = true; selRing.raycast = () => {};
+  selected.add(selRing);
+}
+export function setMode(m) {
+  mode = m;
+  if (m === 'care') { selected = null; markSelected(); }
+  else { clearProp(); act = null; ai.mode = 'idle'; ai.t = 2; }
+}
+export function addItem(type) {
+  const def = CATALOG.find(c => c.id === type);
+  const si = RM.store.indexOf(type);
+  if (si < 0) {
+    if (G.coins < def.price) return { need: def.price - G.coins };
+    G.coins -= def.price; H0.onSpend?.(def.price);
+  } else RM.store.splice(si, 1);
+  let spot = null;
+  for (let i = 0; i < 40 && !spot; i++) {
+    const x = Math.round(((Math.random() * 2 - 1) * (ROOM.half - def.r)) * 4) / 4, z = Math.round(((Math.random() * 2 - 1) * (ROOM.half - def.r)) * 4) / 4;
+    if (def.flat || !furn.children.some(f => !f.userData.def.flat && Math.hypot(f.position.x - x, f.position.z - z) < f.userData.def.r + def.r)) spot = { x, z };
+  }
+  spot = spot || { x: 0, z: 0 };
+  const uid = Math.max(0, ...RM.items.map(i => i.uid || 0), ...RM.yardItems.map(i => i.uid || 0)) + 1;
+  const it = { uid, type, x: spot.x, z: spot.z, rot: 0 };
+  curItems().push(it);
+  const f = makeFurniture(it); furn.add(f);
+  f.userData.drop = 1; f.position.y = 1.5;
+  selected = f; markSelected(); persist();
+  sfx.pop(); buzz(10);
+  return { ok: true };
+}
+export function buyTheme(kind, id, price) {
+  if (!RM.owned[kind].includes(id)) {
+    if (G.coins < price) return { need: price - G.coins };
+    G.coins -= price; H0.onSpend?.(price); RM.owned[kind].push(id);
+  }
+  RM[kind] = id; persist(); scene.remove(shell); shell = place === 'room' ? buildShell(RM) : buildYard(RM); scene.add(shell); sfx.place();
+  wx.skyTex = null; applyTimeLight();
+  return { ok: true };
+}
+export function rotateSel(dir) {
+  if (!selected) return;
+  const it = selected.userData.item;
+  it.rot = (((it.rot || 0) + dir * Math.PI / 4) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  selected.userData.spin = 0.35; persist(); sfx.pop(); buzz(6);
+}
+document.getElementById('rot-r').onclick = () => rotateSel(-1);
+document.getElementById('rot-l').onclick = () => rotateSel(1);
+const rotUi = document.getElementById('rotui');
+function placeRotUi() {
+  if (mode !== 'deco' || !selected || drag?.kind === 'move') { rotUi.hidden = true; return; }
+  const p = selected.position.clone(); p.y = 0.15;
+  p.project(camera);
+  const w = stageEl.clientWidth, h = stageEl.clientHeight;
+  const x = (p.x + 1) / 2 * w, y = (1 - (p.y + 1) / 2) * h;
+  const sp = Math.max(70, selected.userData.def.r * 150 / Math.max(1, cam.r / 6));
+  rotUi.style.setProperty('--x', x + 'px'); rotUi.style.setProperty('--y', y + 'px'); rotUi.style.setProperty('--sp', sp + 'px');
+  rotUi.hidden = false;
+}
+export function delSel() {
+  if (!selected) return;
+  const uid = selected.userData.item.uid;
+  RM.store.push(selected.userData.item.type);
+  if (place === 'room') RM.items = RM.items.filter(i => i.uid !== uid); else RM.yardItems = RM.yardItems.filter(i => i.uid !== uid);
+  say('창고에 넣었어요');
+  burst(selected.position.clone().add(new THREE.Vector3(0, 0.3, 0)), starTex, 8, 0.9, 0.18);
+  furn.remove(selected); selected = null; markSelected(); persist(); tone(500, 200, 0.15, 'sine', 0.15);
+}
+
+// ---------- weather & real time ----------
+const wx = { mode: 'auto', skyTex: null, t: 0, said: '' };
+const skyCanvas = document.createElement('canvas'); skyCanvas.width = 160; skyCanvas.height = 116;
+const drops = Array.from({ length: 60 }, () => ({ x: Math.random() * 160, y: Math.random() * 116, s: 0.6 + Math.random() * 0.8 }));
+function realPhase() {
+  const d = new Date(), h = d.getHours() + d.getMinutes() / 60;
+  if (h >= 7 && h < 17) return 'day';
+  if ((h >= 17 && h < 19.5) || (h >= 5.5 && h < 7)) return 'evening';
+  return 'night';
+}
+function curWx() {
+  const m = wx.mode;
+  const phase = m === 'night' ? 'night' : (m === 'auto' ? realPhase() : 'day');
+  const weather = m === 'auto' ? (wx.real || 'clear') : m === 'rain' ? 'rain' : m === 'snow' ? 'snow' : 'clear';
+  return { phase, weather };
+}
+export function setRealWeather(w) { wx.real = w; applyTimeLight(); }
+export function setWeatherMode(m) { wx.mode = m; applyTimeLight(); }
+export const weatherNow = () => curWx();
+function drawSky(dt) {
+  const { phase, weather } = curWx();
+  const x = skyCanvas.getContext('2d'), w = 160, h = 116;
+  const top = weather !== 'clear' && phase !== 'night' ? '#9aa8b8' : phase === 'day' ? '#7ccbff' : phase === 'evening' ? '#ff9a6b' : '#1c2350';
+  const bot = weather !== 'clear' && phase !== 'night' ? '#cfd6de' : phase === 'day' ? '#dff4ff' : phase === 'evening' ? '#ffd9a0' : '#3a4380';
+  const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, top); gr.addColorStop(1, bot); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+  if (phase === 'night') {
+    x.fillStyle = '#fff6c8'; x.beginPath(); x.arc(118, 26, 12, 0, 7); x.fill(); x.fillStyle = top; x.beginPath(); x.arc(124, 22, 11, 0, 7); x.fill();
+    x.fillStyle = '#fff'; for (let i = 0; i < 14; i++) { const sx = (i * 47) % w, sy = (i * 29) % 60; if (Math.sin(wx.t * 2 + i) > -0.3) x.fillRect(sx, sy, 2, 2); }
+  } else if (weather === 'clear') {
+    x.fillStyle = phase === 'evening' ? '#ffcf6b' : '#fff3a8'; x.beginPath(); x.arc(126, phase === 'evening' ? 70 : 24, 13, 0, 7); x.fill();
+  }
+  const cloud = weather === 'clear' ? 'rgba(255,255,255,.95)' : 'rgba(235,240,245,.95)';
+  x.fillStyle = cloud;
+  const off = (wx.t * 4) % (w + 60);
+  for (const [cx, cy] of [[off - 40, 26], [(off + 90) % (w + 60) - 40, 44]]) { x.beginPath(); x.arc(cx, cy, 11, 0, 7); x.arc(cx + 13, cy - 4, 14, 0, 7); x.arc(cx + 27, cy, 10, 0, 7); x.fill(); }
+  x.fillStyle = phase === 'night' ? '#26402f' : '#7cc48b'; x.beginPath(); x.ellipse(36, h, 70, 28, 0, 0, 7); x.fill();
+  x.fillStyle = phase === 'night' ? '#1e3527' : '#5fb07a'; x.beginPath(); x.ellipse(122, h + 6, 60, 32, 0, 0, 7); x.fill();
+  if (weather === 'rain') {
+    x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.5;
+    for (const d of drops) { d.y += dt * 160 * d.s; d.x -= dt * 30; if (d.y > h) { d.y = -6; d.x = Math.random() * (w + 30); } x.beginPath(); x.moveTo(d.x, d.y); x.lineTo(d.x - 3, d.y + 9); x.stroke(); }
+  } else if (weather === 'snow') {
+    x.fillStyle = '#fff';
+    for (const d of drops) { d.y += dt * 22 * d.s; d.x += Math.sin(wx.t + d.s * 9) * dt * 8; if (d.y > h) { d.y = -4; d.x = Math.random() * w; } x.beginPath(); x.arc(d.x, d.y, 1.6 * d.s, 0, 7); x.fill(); }
+  }
+  const sky = shell?.userData.sky;
+  if (sky) {
+    if (!wx.skyTex) { wx.skyTex = new THREE.CanvasTexture(skyCanvas); wx.skyTex.colorSpace = THREE.SRGBColorSpace; }
+    if (sky.material.map !== wx.skyTex) { sky.material.map = wx.skyTex; sky.material.needsUpdate = true; }
+    wx.skyTex.needsUpdate = true;
+  }
+}
+function applyTimeLight() {
+  const { phase, weather } = curWx();
+  const base = S.look === 'C' ? { sun: 2.6, hemi: 0.2, amb: 1.0 } : { sun: 2.3, hemi: S.look === 'B' ? 0.8 : 0.6, amb: 0 };
+  let k = 1, col = 0xfff2dc, lamp = 1.2;
+  if (phase === 'evening') { k = 0.6; col = 0xffb27a; lamp = 2.2; }
+  if (phase === 'night') { k = 0.18; col = 0x8f9cff; lamp = 3.2; }
+  if (weather !== 'clear') k *= 0.6;
+  sun.intensity = base.sun * k; sun.color.setHex(col);
+  hemi.intensity = base.hemi * (phase === 'night' ? 0.45 : phase === 'evening' ? 0.8 : 1);
+  amb.intensity = base.amb * (phase === 'night' ? 0.45 : 1);
+  scene.environment = S.look === 'C' ? null : envTex;
+  renderer.toneMappingExposure = phase === 'night' ? 0.85 : 1;
+  furn.traverse(o => { if (o.isPointLight) o.intensity = lamp; });
+  stageEl.dataset.time = phase; stageEl.dataset.wx = weather;
+  const key = phase + weather;
+  if (key !== wx.said && pet && mode === 'care' && wx.said) {
+    if (weather === 'rain') say(pet.cat ? '비 온다냥…' : '비 온다…');
+    else if (weather === 'snow') { say('눈이다!'); jumpT = 1; }
+    else if (phase === 'night') say('졸려…');
+  }
+  wx.said = key;
+}
+// ---------- yard ----------
+export function goPlace(p) {
+  if (place === p) return;
+  place = p; selected = null; clearProp(); act = null;
+  stageEl.dataset.place = p;
+  scene.remove(shell); shell = p === 'room' ? buildShell(RM) : buildYard(RM); scene.add(shell);
+  rebuildFurniture();
+  pet.root.position.set(p === 'room' ? 0.3 : -1.2, 0, p === 'room' ? 0.6 : -1.6);
+  jumpT = 1; sfx.happy(); say(p === 'yard' ? (pet.cat ? '바깥 공기 좋다냥!' : '마당이다!') : '집이 최고야');
+  if (p === 'yard' && !pet.newborn) setTimeout(() => zoomies(3), 900);
+  wx.skyTex = null; applyTimeLight();
+  H0.onPlace?.(p);
+  if (p === 'room' && lastYardWet) { addPrints(); lastYardWet = false; }
+  if (p === 'yard') lastYardWet = curWx().weather === 'rain';
+}
+const precip = (() => {
+  const n = 500, geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() * 2 - 1) * 4; pos[i * 3 + 1] = Math.random() * 5; pos[i * 3 + 2] = (Math.random() * 2 - 1) * 4; }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.05, transparent: true, opacity: 0.8, depthWrite: false }));
+  m.visible = false; m.userData.noOutline = true; m.raycast = () => {};
+  scene.add(m); return m;
+})();
+function updatePrecip(dt) {
+  const { weather } = curWx();
+  precip.visible = place === 'yard' && weather !== 'clear';
+  if (!precip.visible) return;
+  const a = precip.geometry.attributes.position, snow = weather === 'snow';
+  precip.material.size = snow ? 0.07 : 0.035;
+  for (let i = 0; i < a.count; i++) {
+    let y = a.getY(i) - dt * (snow ? 0.6 : 7); let x = a.getX(i) + (snow ? Math.sin(wx.t + i) * dt * 0.3 : -dt * 0.8);
+    if (y < 0) { y = 5; x = (Math.random() * 2 - 1) * 4; }
+    a.setXY(i, x, y);
+  }
+  a.needsUpdate = true;
+}
+
+// ---------- loop ----------
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const clock = new THREE.Clock();
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  const m = reduce.matches ? 0.25 : 1;
+  if (pet) { brain(dt); animatePet(dt, t, m); }
+  for (const f of furn.children) {
+    if (f.userData.drop) { f.userData.drop = Math.max(0, f.userData.drop - dt * 3); const k = f.userData.drop; f.position.y = k * k * 1.5; if (!k) { sfx.place(); buzz(10); burst(f.position.clone(), starTex, 4, 0.5, 0.14); } }
+    const want = f.userData.item.rot || 0;
+    let d = want - f.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); f.rotation.y += d * Math.min(1, dt * 10);
+    if (f.userData.spin) { f.userData.spin = Math.max(0, f.userData.spin - dt); f.scale.setScalar(1 + Math.sin(f.userData.spin / 0.35 * Math.PI) * 0.12); }
+    if (f === selected && selRing) selRing.material.opacity = 0.6 + Math.sin(t * 6) * 0.3;
+  }
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i], u = p.userData;
+    u.life -= dt * (u.floaty ? 0.5 : 0.9); if (!u.floaty) u.v.y -= dt * 2.2;
+    p.position.addScaledVector(u.v, dt);
+    const k = Math.max(u.life, 0); p.material.opacity = Math.min(1, k * 1.6);
+    const sc = u.sz * (0.6 + 0.4 * Math.min(1, (1 - u.life) * 6)); p.scale.set(sc, sc, 1);
+    if (u.life <= 0) { scene.remove(p); p.material.dispose(); parts.splice(i, 1); }
+  }
+  wx.t += dt; wx.acc = (wx.acc || 0) + dt;
+  if (wx.acc > 1 / 15) { drawSky(wx.acc); wx.acc = 0; }
+  if ((wx.lt = (wx.lt || 0) + dt) > 5) { wx.lt = 0; applyTimeLight(); }
+  updatePrecip(dt);
+  stepSound(dt);
+  if (shell?.userData.duck) { shell.userData.duck.position.y = 0.2 + Math.sin(wx.t * 2) * 0.02; shell.userData.duck.rotation.y = wx.t * 0.4; }
+  updateCamera(dt);
+  placeRotUi();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+function brain(dt) {
+  if (mode === 'deco' && (ai.mode === 'walk' || ai.mode === 'trick') && !act) { ai.mode = 'idle'; ai.t = 2; ai.trick = null; }
+  attendT = Math.max(0, attendT - dt);
+  if (ai.mode === 'busy') return;
+  if (ai.mode === 'walk') {
+    const p = pet.root.position, gx = ai.goal.x - p.x, gz = ai.goal.z - p.z, d = Math.hypot(gx, gz);
+    const spd = (pet.newborn ? 0 : 0.8 + 0.5 * pet.g) * (ai.speed || 1);
+    faceTo(Math.atan2(gx, gz), dt, 7);
+    if (d < 0.08) { const fn = ai.then; ai.mode = 'idle'; ai.t = 1; ai.then = null; if (fn) fn(); return; }
+    const step = Math.min(d, spd * dt);
+    const nx = p.x + gx / d * step, nz = p.z + gz / d * step;
+    if (!blocked(nx, nz, 0.15) || blocked(p.x, p.z, 0.15)) { p.x = nx; p.z = nz; }
+    else { const s = freeSpot(); ai.goal = s; }
+    ai.walk += step / (0.32 * pet.scale + 0.12) * Math.PI; return;
+  }
+  if (ai.mode === 'trick') {
+    ai.tt += dt; ai.t -= dt;
+    if (ai.trick === 'spin') { pet.root.rotation.y += dt * 9; ai.turn = 0.3; ai.walk += dt * 14; }
+    else if (ai.trick === 'belly') faceTo(camYawForPet() - Math.PI / 2, dt, 3);
+    else if (ai.trick === 'bow' || ai.trick === 'paw' || ai.trick === 'tilt') faceTo(camYawForPet(), dt, 6);
+    else if (ai.trick === 'sulk') faceTo(camYawForPet() + Math.PI, dt, 3);
+    if (ai.t <= 0) { const was = ai.trick; ai.trick = null; ai.mode = was === 'belly' ? 'sit' : 'idle'; ai.t = 1.5; if (was === 'spin') say('어지러워…'); if (was === 'bow' && Math.random() < 0.5) zoomies(3); }
+    return;
+  }
+  ai.t -= dt;
+  if (ai.mode !== 'sleep') faceTo(camYawForPet() + (attendT > 0 ? 0 : 0.35), dt, attendT > 0 ? 4 : 1.5);
+  if (ai.t <= 0 && mode === 'care' && !act) think();
+  if (ai.t <= 0 && mode === 'deco') { ai.mode = ai.mode === 'sit' ? 'idle' : 'sit'; ai.t = 3; }
+}
+
+function animatePet(dt, t, m) {
+  const P = pet;
+  happyT = Math.max(0, happyT - dt); wagBoost = Math.max(0, wagBoost - dt * 0.8); callT = Math.max(0, callT - dt);
+  const walking = ai.mode === 'walk';
+  const sleeping = ai.mode === 'sleep' || P.newborn;
+  const sitGoal = ai.mode === 'sit' ? 1 : 0, lieGoal = sleeping ? 1 : 0;
+  ai.sit += (sitGoal - ai.sit) * Math.min(1, dt * 5); ai.lie += (lieGoal - ai.lie) * Math.min(1, dt * 4);
+  ai.turn = Math.max(0, (ai.turn || 0) - dt);
+  ai.walkAmp += ((walking ? 1 : ai.turn > 0 ? 0.45 : 0) - ai.walkAmp) * Math.min(1, dt * 8);
+  applyPose(P, ai.sit, ai.lie, ai.walk, ai.walkAmp);
+  const tk = ai.mode === 'trick' ? ai.trick : null;
+  for (const k of ['belly', 'bow', 'stretch', 'scratch', 'sniff', 'yawn', 'groom', 'sploot', 'sulk', 'paw', 'down']) { const g = 'k_' + k; ai[g] = (ai[g] || 0) + ((tk === k ? 1 : 0) - (ai[g] || 0)) * Math.min(1, dt * (k === 'belly' ? 4 : 6)); }
+  const D = P.dims;
+  if (ai.k_belly > 0.01) { // roll onto side/back, paws paddling, belly to the camera
+    const b = ai.k_belly, ang = 1.55 * b;
+    P.body.rotation.z = ang; P.body.position.x = D.bodyY * Math.sin(ang);
+    P.body.position.y = lerp(P.body.position.y, 0.46 - D.bodyY * Math.cos(1.55), b);
+    P.legs.forEach((l, i) => { l.rotation.x = lerp(l.rotation.x, Math.sin(t * 9 + i * 1.3) * 0.45 + (l.userData.front ? -0.5 : 0.4), b); l.rotation.z = -0.5 * b; });
+  } else { P.body.position.x = 0; P.legs.forEach(l => { l.rotation.z = 0; }); }
+  if (ai.k_bow > 0.01 || ai.k_stretch > 0.01) { // play bow: chest down, bottom up
+    const b = Math.max(ai.k_bow, ai.k_stretch * (0.6 + 0.4 * Math.sin(Math.min(1, ai.tt / 2) * Math.PI)));
+    P.body.rotation.x += 0.33 * b; P.body.position.y -= 0.06 * b;
+    P.legs.forEach(l => { if (l.userData.front) l.rotation.x -= (0.95 + (ai.k_bow ? Math.sin(t * 8) * 0.12 : 0)) * b; else l.rotation.x -= 0.33 * b; });
+  }
+  if (ai.k_scratch > 0.01) { // sit and scratch behind the ear with a hind paw
+    const b = ai.k_scratch; ai.sit = Math.max(ai.sit, b); const hl = P.legs[3];
+    hl.rotation.x = lerp(hl.rotation.x, -2.2 + Math.sin(t * 22) * 0.25, b); hl.rotation.z = -0.6 * b; hl.position.y += 0.2 * b;
+  }
+  if (ai.k_sploot > 0.01 || ai.k_down > 0.01) { // lie flat: summer sploot (hind legs back) or a trained 'down'
+    const b = Math.max(ai.k_sploot, ai.k_down);
+    P.body.position.y = lerp(P.body.position.y, -(D.legLen - 0.02), b);
+    P.legs.forEach(l => { l.rotation.x = lerp(l.rotation.x, l.userData.front ? -1.35 : (ai.k_sploot > 0.5 ? -1.3 : 1.25), b); l.scale.y = lerp(1, 0.75, b); });
+  }
+  if (ai.k_sulk > 0.01) { ai.sit = Math.max(ai.sit, ai.k_sulk); }
+  if (ai.k_paw > 0.01) { // give a paw
+    const b = ai.k_paw; ai.sit = Math.max(ai.sit, b); const fl = P.legs[1];
+    fl.rotation.x = lerp(fl.rotation.x, -1.1 + Math.sin(t * 5) * 0.08, b); fl.position.y += 0.12 * b;
+  }
+  if (dreamT > 0 && ai.mode === 'sleep' && !P.cat) { P.legs.forEach((l, i) => { l.rotation.x += Math.sin(t * 18 + i) * 0.12 * dreamT; }); }
+  if (ai.k_groom > 0.01) { // cat licks a front paw
+    const b = ai.k_groom; ai.sit = Math.max(ai.sit, b); const fl = P.legs[0];
+    fl.rotation.x = lerp(fl.rotation.x, -1.6 + Math.sin(t * 6) * 0.15, b); fl.position.y += 0.15 * b;
+  }
+  if (sleeping && Math.random() < dt * 0.6) burst(P.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.15, 0.3, 0)), zTex, 1, 0.3, 0.2, true);
+
+  // jump squash
+  let y = 0, sq = 1;
+  if (jumpT > 0) {
+    jumpT = Math.max(0, jumpT - dt * 2.2);
+    const ph = 1 - jumpT;
+    if (ph < 0.18) sq = 1 - Math.sin(ph / 0.18 * Math.PI / 2) * 0.22;
+    else if (ph < 0.75) { const k = (ph - 0.18) / 0.57; y = Math.sin(k * Math.PI) * 0.42 * m; sq = 1 + Math.sin(k * Math.PI) * 0.1; }
+    else { const k = (ph - 0.75) / 0.25; sq = 1 - Math.sin(k * Math.PI) * 0.14; }
+  }
+  const breathe = Math.sin(t * (sleeping ? 1.6 : 2.6)) * (sleeping ? 0.04 : 0.025) * m;
+  const bob = 0;
+  const onBed = furn.children.some(f => f.userData.def.spot === 'sleep' && Math.hypot(f.position.x - P.root.position.x, f.position.z - P.root.position.z) < 0.4);
+  P.root.position.y = y + bob + (onBed ? 0.12 : 0);
+  P.body.scale.set(1 / Math.sqrt(sq), sq * (1 + breathe), 1 / Math.sqrt(sq));
+
+  // head
+  let hy = 0, hx = 0.05, hz = Math.sin(t * 0.7) * 0.06;
+  if (attendT > 0 || mode === 'deco') { hy = look.x * 0.45; hx = -look.y * 0.22 + 0.05; } else if (!walking) { hy = -0.3; }
+  if (callT > 0) { hx = -0.1; hz = Math.sin(t * 10) * 0.12 * (callT / 1.4); }
+  if (happyT > 0) hz = Math.sin(t * 3) * 0.18;
+  if (sleeping) { hy = 0.2; hx = 0.35; hz = 0.35 + Math.sin(t * 1.3) * 0.04; }
+  if (walking) { hx = 0.08 + Math.sin(ai.walk * 2) * 0.03; hy = Math.sin(ai.walk) * 0.06; hz = Math.sin(ai.walk) * 0.04; }
+  if (tk === 'belly') { hz = -1.2 + Math.sin(t * 3) * 0.12; hx = 0; hy = 0.2; }
+  if (tk === 'sniff') { hx = 0.75 + Math.sin(t * 14) * 0.04; hy = Math.sin(t * 2.5) * 0.4; }
+  if (tk === 'yawn') { hx = -0.45 * Math.sin(Math.min(1, ai.tt / 1.6) * Math.PI); }
+  if (tk === 'bow') { hx = -0.25; hz = Math.sin(t * 6) * 0.15; }
+  if (tk === 'scratch') { hz = 0.45; hx = 0.1; }
+  if (tk === 'groom') { hx = 0.7; hy = -0.35; }
+  if (tk === 'sulk') { hx = 0.25; hz = -0.1; }
+  if (tk === 'tilt') { hz = 0.45; }
+  if (tk === 'paw') { hx = -0.15; hz = 0.15; }
+  if (tk === 'down') { hx = -0.05; }
+  if (tk === 'sploot') { hx = 0.3; hz = 0.2; }
+  let eat = 0;
+  if (act) eat = updateAct(dt);
+  if (eat) { hx = 0.8 * eat; hy = 0; }
+  P.head.rotation.x += (hx - P.head.rotation.x) * Math.min(1, dt * 8);
+  P.head.rotation.y += (hy - P.head.rotation.y) * Math.min(1, dt * 8);
+  P.head.rotation.z += (hz - P.head.rotation.z) * Math.min(1, dt * 6);
+
+  // eyes & tongue
+  blinkT -= dt;
+  const happy = happyT > 0 || (act && act.kind === 'eat' && eat > 0.5) || tk === 'belly' || tk === 'scratch' || (tk === 'yawn' && ai.tt > 0.4 && ai.tt < 1.4);
+  const closed = sleeping || happy || blinkT < 0.12;
+  if (blinkT < 0) blinkT = 2 + Math.random() * 3;
+  P.eyes.forEach((e, i) => { e.visible = !closed; const lid = P.lids[i]; lid.visible = closed; lid.rotation.z = sleeping ? Math.PI : 0; });
+  P.tongue.visible = (!P.cat && (happyT > 0 || tk === 'belly' || tk === 'bow' || (walking && (ai.speed || 1) > 2))) || (tk === 'groom' && Math.sin(t * 6) > 0) || (tk === 'yawn' && ai.tt > 0.5 && ai.tt < 1.3);
+
+  // ears
+  P.ears.forEach((ear, i) => {
+    const s = i ? 1 : -1;
+    ear.rotation.y = Math.sin(t * 1.7 + i) * 0.05 * m + (happyT > 0 ? s * 0.15 : 0);
+    if (P.breed.ear === 'flop') ear.rotation.z = s * (0.25 + Math.sin(t * 2 + i) * 0.04 + (happyT > 0 ? 0.25 : 0) + (walking ? Math.sin(ai.walk) * 0.12 : 0));
+  });
+
+  // tail
+  const excited = happyT > 0 || wagBoost > 0 || callT > 0 || (act && act.kind === 'ball') || tk === 'bow' || tk === 'belly' || (walking && (ai.speed || 1) > 3);
+  const wagSpd = sleeping ? 1.5 : (excited ? 16 : walking ? 8 : 4);
+  const wagAmp = sleeping ? 0.08 : (excited ? 0.65 : 0.25);
+  if (P.tailSegs) P.tailSegs.forEach((seg, i) => { seg.rotation.z = Math.sin(t * (wagSpd * 0.45) - i * 0.5) * wagAmp * 0.35 * m; });
+  else P.tail.rotation.y = walking && !excited ? Math.sin(ai.walk) * 0.35 : Math.sin(t * wagSpd) * wagAmp * m;
+  if (P.tag) P.tag.rotation.z = Math.sin(t * 3) * 0.2;
+  const sad = (G.pet.hidden.stress > 60 || G.pet.needs.bored < 25 || tk === 'sulk') && happyT <= 0 ? 1 : 0;
+  ai.sad = (ai.sad || 0) + (sad - (ai.sad || 0)) * Math.min(1, dt * 2);
+  const proud = excited ? 1 : 0;
+  P.tail.rotation.x = 0.7 * ai.sad - 0.35 * proud;
+  P.ears.forEach(ear => { if (ear.userData.bx === undefined) ear.userData.bx = ear.rotation.x; if (P.breed.ear !== 'flop') ear.rotation.x = ear.userData.bx + 0.55 * ai.sad; });
+  // dreaming legs twitch now and then
+  if (ai.mode === 'sleep') { dreamT = Math.max(0, dreamT - dt); if (Math.random() < dt * 0.05) dreamT = 1.5; } else dreamT = 0;
+  if (G.pet.hidden.dirt > 0.6 && Math.random() < dt * 0.3) burst(P.root.position.clone().add(new THREE.Vector3(0, 0.5 * P.scale, 0)), furTex, 1, 0.3, 0.12, true);
+}
+
+// =====================================================================
+// App additions: care props, marks around the house, realism behaviours
+// =====================================================================
+let lastYardWet = false;
+const marksG = new THREE.Group(); scene.add(marksG);
+
+export function initWorld(state) {
+  G = state; RM = G.room;
+  resize();
+  buildWorld();
+  syncMarks();
+  setMode('care');
+  greetCheck();
+  partyCheck();
+  requestAnimationFrame(tick);
+}
+export function refreshRoom() { RM = G.room; scene.remove(shell); shell = place === 'room' ? buildShell(RM) : buildYard(RM); scene.add(shell); rebuildFurniture(); syncMarks(); }
+export function getPlace() { return place; }
+export function isBusy() { return !!act; }
+export { say, takePhoto, throwBall, callName, trick, zoomies, audio, sfx, buzz };
+
+// ---------- feeding variants, water, snack, medicine ----------
+export function feedPet(kind = 'feed') {
+  if (act || mode !== 'care' || !pet) return false;
+  feed();
+  if (act) act.food = kind;
+  if (kind === 'premium' && prop) prop.userData.kibble.forEach(k => k.material.color.setHex(0xd6913f));
+  return true;
+}
+function makeWaterBowl() {
+  const g = new THREE.Group();
+  const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(0.25, 0), new THREE.Vector2(0.29, 0.12), new THREE.Vector2(0.26, 0.13), new THREE.Vector2(0.21, 0.04), new THREE.Vector2(0, 0.04)];
+  const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), mat(0x7ec8ff, { gloss: true })); b.material.side = THREE.DoubleSide; b.castShadow = true;
+  const w = new THREE.Mesh(new THREE.CircleGeometry(0.22, 32), new THREE.MeshPhysicalMaterial({ color: 0x9fe0ff, roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.8 }));
+  w.rotation.x = -Math.PI / 2; w.position.y = 0.1; g.add(b, w); g.userData.water = w;
+  g.scale.setScalar(Math.max(0.75, pet.scale));
+  return g;
+}
+export function waterPet() {
+  if (act || mode !== 'care' || !pet || pet.newborn) return false;
+  audio(); ai.mode = 'busy'; pet.root.rotation.y = camYawForPet() + 0.9;
+  prop = makeWaterBowl(); scene.add(prop); act = { kind: 'water', t: 0 }; sfx.pop(); return true;
+}
+export function snackPet() {
+  if (act || mode !== 'care' || !pet || pet.newborn) return false;
+  audio(); ai.mode = 'busy'; attendT = 3;
+  const bone = new THREE.Group(); const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 10), mat(0xfff1d6)); bm.rotation.z = Math.PI / 2; bone.add(bm);
+  for (const s of [-1, 1]) for (const t of [-1, 1]) { const k = ball(0xfff1d6, 0.04); k.position.set(s * 0.1, t * 0.025, 0); bone.add(k); }
+  prop = bone; scene.add(prop); act = { kind: 'snack', t: 0 }; sfx.pop(); return true;
+}
+// ---------- bath & brushing: the player rubs the pet ----------
+export function startBath() {
+  if (act || mode !== 'care' || !pet) return false;
+  audio(); ai.mode = 'busy'; attendT = 30; pet.root.rotation.y = camYawForPet() + 0.6;
+  act = { kind: 'bath', t: 0, foam: 0, phase: 'rub', suds: [] }; say('문질문질 거품을 내 주세요'); return true;
+}
+export function startBrush() {
+  if (act || mode !== 'care' || !pet || pet.newborn) return false;
+  audio(); ai.mode = 'busy'; attendT = 30; pet.root.rotation.y = camYawForPet() + 1.2;
+  act = { kind: 'brush', t: 0, strokes: 0 }; say('털 결을 따라 쓱쓱 빗어 주세요'); return true;
+}
+const sudTex = spriteTex(x => { const g = x.createRadialGradient(28, 26, 2, 32, 32, 28); g.addColorStop(0, '#ffffff'); g.addColorStop(0.7, 'rgba(230,245,255,.95)'); g.addColorStop(1, 'rgba(200,230,255,0)'); x.fillStyle = g; x.beginPath(); x.arc(32, 32, 28, 0, 7); x.fill(); });
+const dropTex = spriteTex(x => { x.fillStyle = '#7ec8ff'; x.beginPath(); x.ellipse(32, 36, 12, 16, 0, 0, 7); x.fill(); x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.ellipse(27, 30, 3, 5, 0, 0, 7); x.fill(); });
+const furTex = spriteTex(x => { x.fillStyle = 'rgba(255,250,240,.95)'; for (let i = 0; i < 7; i++) { x.beginPath(); x.arc(32 + Math.cos(i) * 10, 32 + Math.sin(i * 1.7) * 9, 8, 0, 7); x.fill(); } });
+function rubAt(point) {
+  if (!act) return;
+  if (act.kind === 'bath' && act.phase === 'rub') {
+    act.foam += 1;
+    if (act.suds.length < 26) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sudTex, transparent: true, depthWrite: false }));
+      const local = pet.root.worldToLocal(point.clone());
+      s.position.copy(local); const sz = (0.18 + Math.random() * 0.12) / pet.scale; s.scale.set(sz, sz, 1);
+      pet.root.add(s); act.suds.push(s);
+    }
+    if (act.foam % 6 === 0) tone(900 + Math.random() * 400, 1400, 0.05, 'sine', 0.04);
+    buzz(4); happyT = Math.max(happyT, 0.5);
+    if (act.foam > 40) { act.phase = 'shower'; act.st = act.t; say('샤워로 헹궈요'); }
+  }
+  if (act.kind === 'brush') {
+    act.strokes += 1; buzz(3);
+    if (act.strokes % 5 === 0) { burst(point, furTex, 1, 0.4, 0.16, true); noise(0.05, 0.05, 3000); }
+    happyT = Math.max(happyT, 0.6);
+    if (act.strokes > 45) { act.done = true; }
+  }
+}
+function updateCare(dt) {
+  const P = pet;
+  if (act.kind === 'water') {
+    const fp = frontOf(0.62 * P.scale + 0.25);
+    prop.position.set(fp.x, act.t < 0.4 ? lerp(1.2, 0, act.t / 0.4) : 0, fp.z);
+    if (act.t > 0.6 && act.t < 3) { if (Math.floor(act.t * 6) !== act.last) { act.last = Math.floor(act.t * 6); tone(1200, 700, 0.04, 'sine', 0.05); } prop.userData.water.scale.setScalar(Math.max(0.3, 1 - (act.t - 0.6) / 3)); }
+    if (act.t > 3 && !act.done) { act.done = true; addMood(0.06); H0.onCare?.('water'); say('시원해!'); }
+    if (act.t > 3.6) { clearProp(); act = null; ai.mode = 'idle'; ai.t = 1.5; }
+    return act ? (act.t > 0.6 && act.t < 3 ? 0.85 + Math.sin(act.t * 30) * 0.08 : 0) : 0;
+  }
+  if (act.kind === 'snack') {
+    const hp = P.head.localToWorld(new THREE.Vector3(0, -P.dims.headR * 0.3, P.dims.headR * 1.4));
+    const k = Math.min(1, act.t / 0.8);
+    prop.position.set(lerp(camera.position.x * 0.3, hp.x, k), lerp(1.8, hp.y, k), lerp(camera.position.z * 0.3, hp.z, k));
+    prop.rotation.y = act.t * 3;
+    if (act.t > 0.9 && !act.done) { act.done = true; prop.visible = false; sfx.chomp(); happyT = 1.5; jumpT = 1; addMood(0.08); H0.onCare?.('snack'); say(P.cat ? '냠! 또 줘냥' : '냠! 최고야'); burst(hp, heartTex, 5, 0.9, 0.2); }
+    if (act.t > 1.8) { clearProp(); act = null; ai.mode = 'idle'; ai.t = 2; trick(P.cat ? 'groom' : 'bow', 1.6); }
+    return 0;
+  }
+  if (act.kind === 'bath') {
+    if (act.phase === 'shower') {
+      const hp = P.root.position.clone().add(new THREE.Vector3(0, 1.4 * P.scale + 0.5, 0));
+      if (Math.random() < 0.9) burst(hp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6)), dropTex, 1, 0.3, 0.08);
+      act.suds.forEach(s => { s.material.opacity = Math.max(0, 1 - (act.t - act.st) / 1.8); });
+      if (Math.floor(act.t * 8) !== act.last) { act.last = Math.floor(act.t * 8); noise(0.12, 0.05, 2500); }
+      if (act.t - act.st > 2) { act.suds.forEach(s => P.root.remove(s)); act.suds = []; act.phase = 'shake'; act.st = act.t; say('부르르르!'); buzz([30, 30, 30, 30, 30]); }
+      return 0;
+    }
+    if (act.phase === 'shake') {
+      const k = act.t - act.st;
+      P.body.rotation.y = Math.sin(k * 40) * 0.35 * Math.max(0, 1 - k / 1.2);
+      if (Math.random() < 0.7) { const d = P.root.position.clone().add(new THREE.Vector3(0, 0.6 * P.scale, 0)); burst(d, dropTex, 2, 1.4, 0.07); }
+      if (k > 1.2) { P.body.rotation.y = 0; H0.onCare?.('bath'); act = null; ai.mode = 'idle'; ai.t = 2; happyT = 2; addMood(0.1); zoomies(2); }
+      return 0;
+    }
+    return 0;
+  }
+  if (act.kind === 'brush') {
+    if (act.done && !act.fin) { act.fin = true; H0.onCare?.('brush'); say('보송보송해졌어!'); happyT = 1.5; addMood(0.08); setTimeout(() => { if (act && act.kind === 'brush') { act = null; ai.mode = 'idle'; ai.t = 2; } }, 900); }
+    return 0;
+  }
+  return 0;
+}
+export function stopCare() { if (act && (act.kind === 'bath' || act.kind === 'brush')) { act.suds?.forEach(s => pet.root.remove(s)); act = null; ai.mode = 'idle'; ai.t = 1; } }
+
+// ---------- marks: poop, muddy prints, scattered toys, fur on the bed ----------
+function syncMarks() {
+  while (marksG.children.length) marksG.remove(marksG.children[0]);
+  if (place !== 'room') return;
+  for (const m of G.marks.poop) marksG.add(poopMesh(m));
+  for (const m of G.marks.prints) marksG.add(printMesh(m));
+  for (const m of G.marks.toys) marksG.add(toyMesh(m));
+}
+function poopMesh(m) {
+  const g = new THREE.Group(); g.position.set(m.x, 0, m.z);
+  for (const [y, r] of [[0.04, 0.09], [0.1, 0.07], [0.15, 0.045]]) { const b = ball(0x8a5a3a, r, r * 0.75, r); b.position.y = y; g.add(b); }
+  g.userData.mark = { kind: 'poop', ref: m };
+  g.traverse(o => { o.userData.markG = g; });
+  return g;
+}
+function printMesh(m) {
+  const g = new THREE.Group(); g.position.set(m.x, 0.012, m.z); g.rotation.y = m.r || 0;
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), new THREE.MeshBasicMaterial({ color: 0x7a5a3a, transparent: true, opacity: 0.55, depthWrite: false })); pad.rotation.x = -Math.PI / 2; g.add(pad);
+  for (const [x, z] of [[-0.05, 0.06], [0, 0.08], [0.05, 0.06]]) { const t = pad.clone(); t.scale.setScalar(0.4); t.position.set(x, 0, z); g.add(t); }
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.04, 8), new THREE.MeshBasicMaterial({ visible: false })); g.add(hit);
+  g.userData.mark = { kind: 'print', ref: m }; g.traverse(o => { o.userData.markG = g; });
+  return g;
+}
+function toyMesh(m) {
+  const g = new THREE.Group(); g.position.set(m.x, 0, m.z);
+  const b = ball([0xff6f61, 0xffd34d, 0x7ad3a8][m.c || 0], 0.09); b.position.y = 0.09; g.add(b);
+  g.userData.mark = { kind: 'toy', ref: m }; g.traverse(o => { o.userData.markG = g; });
+  return g;
+}
+export function addPoops(n) {
+  for (let i = 0; i < n && G.marks.poop.length < 4; i++) { const s = freeSpot(); G.marks.poop.push({ x: s.x, z: s.z }); }
+  syncMarks(); persist();
+}
+function addPrints() {
+  let x = -1.8, z = -2.2;
+  for (let i = 0; i < 8; i++) { x += 0.3 + Math.random() * 0.15; z += 0.32; G.marks.prints.push({ x: x + (i % 2 ? 0.08 : -0.08), z, r: Math.random() * 0.6 }); }
+  syncMarks(); persist(); say(pet.cat ? '발이 젖었다냥…' : '헤헤 발이 진흙투성이');
+}
+export function scatterToy() {
+  if (G.marks.toys.length >= 3) return;
+  const s = freeSpot(); G.marks.toys.push({ x: s.x, z: s.z, c: Math.floor(Math.random() * 3) }); syncMarks(); persist();
+}
+function hitMark() {
+  const h = ray.intersectObjects(marksG.children, true)[0];
+  return h ? h.object.userData.markG : null;
+}
+function cleanMark(g) {
+  const m = g.userData.mark;
+  const list = { poop: G.marks.poop, print: G.marks.prints, toy: G.marks.toys }[m.kind];
+  const i = list.indexOf(m.ref); if (i >= 0) list.splice(i, 1);
+  burst(g.position.clone().add(new THREE.Vector3(0, 0.1, 0)), starTex, 5, 0.6, 0.14);
+  marksG.remove(g); sfx.pop(); buzz(8); persist();
+  H0.onCare?.(m.kind === 'poop' ? 'clean' : 'tidy');
+}
+
+// ---------- realism: greeting, daily rhythm, mood body language, seasons ----------
+function greetCheck() {
+  const p = G.pet; if (!p) return;
+  const away = (Date.now() - (p.lastSeen || Date.now())) / 3.6e6;
+  if (away > 3 && !pet.newborn) {
+    // waiting by the door, then runs to you
+    pet.root.position.set(-2.3, 0, -2.2); pet.root.rotation.y = 0.8; ai.mode = 'sit'; ai.t = 99;
+    setTimeout(() => {
+      say(away > 24 ? '보고 싶었어!!' : '왔다!'); sfx.happy(); buzz([20, 30, 20]);
+      const c = camera.position, d = Math.hypot(c.x, c.z) || 1;
+      goTo(c.x / d * 1.3, c.z / d * 1.3, () => { happyT = 2.5; jumpT = 1; attendT = 4; trick('bow', 1.5); }, 3);
+    }, 900);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!G?.pet || !pet) return;
+  if (document.hidden) { G.pet.lastSeen = Date.now(); persist(); }
+  else greetCheck();
+});
+function partyCheck() {
+  const p = G.pet; if (!p || !p.bornAt) return;
+  const b = new Date(p.bornAt), n = new Date();
+  const isDay = b.getMonth() === n.getMonth() && b.getDate() === n.getDate() && n.getFullYear() > b.getFullYear();
+  const weekly = p.week > 0 && p.week % 52 === 0;
+  if (!isDay && !weekly) return;
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(pet.dims.headR * 0.35, pet.dims.headR * 0.8, 20), mat(0xff6f8a));
+  hat.position.set(pet.dims.headR * 0.2, pet.dims.headR * 1.15, 0); hat.rotation.z = -0.25; pet.head.add(hat);
+  const pom = ball(0xffd34d, pet.dims.headR * 0.1); pom.position.y = pet.dims.headR * 0.42; hat.add(pom);
+  const cake = new THREE.Group(); cake.position.set(0.8, 0, 1.0);
+  const c1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 32), mat(0xfff1e0)); c1.position.y = 0.11; c1.castShadow = true;
+  const c2 = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.05, 32), mat(0xff8fa0)); c2.position.y = 0.23;
+  const cnd = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.14, 8), mat(0x7ec8ff)); cnd.position.y = 0.32;
+  const fl = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb020 })); fl.position.y = 0.41;
+  cake.add(c1, c2, cnd, fl); scene.add(cake);
+  setTimeout(() => { say(isDay ? '오늘은 내 생일!' : '1살이 됐어!'); burst(pet.root.position.clone().add(new THREE.Vector3(0, 1, 0)), starTex, 18, 1.3, 0.22); sfx.happy(); }, 1500);
+}
+function rhythmTrick() {
+  const h = new Date().getHours(), m = new Date().getMonth();
+  if (h >= 7 && h < 10 && !ai.morningDone) { ai.morningDone = true; trick('stretch', 2.4); setTimeout(() => ai.mode === 'idle' && trick('yawn', 2), 2600); return true; }
+  if (pet.cat && h >= 19 && h < 22 && Math.random() < 0.25) { zoomies(4); return true; }
+  if ((m >= 5 && m <= 7) && Math.random() < 0.25) { const s = freeSpot(); goTo(s.x, s.z, () => trick('sploot', 6), 0.7); return true; } // summer: belly flat on the cool floor
+  if ((m === 11 || m <= 1) && Math.random() < 0.25) { // winter: curl up near a lamp
+    const lamp = furn.children.find(f => f.userData.item.type === 'lamp');
+    if (lamp) { goTo(lamp.position.x + 0.5, lamp.position.z + 0.5, () => { ai.mode = 'sleep'; ai.t = 8; }, 0.8); return true; }
+  }
+  if (G.pet.needs.bored < 22 && Math.random() < 0.5) { trick('sulk', 6); return true; }
+  // favourite spot memory
+  const fav = Object.entries(G.pet.prefs.spot).sort((a, b) => b[1] - a[1])[0];
+  if (fav && Math.random() < 0.2) { const f = furn.children.find(x => x.userData.item.type === fav[0]); if (f) { goTo(f.position.x + 0.3, f.position.z + 0.4, () => { ai.mode = 'sit'; ai.t = 4; }); return true; } }
+  if (Math.random() < 0.08) { scatterToy(); }
+  return false;
+}
+function remember(kind, key) {
+  const pr = G.pet.prefs[kind]; pr[key] = (pr[key] || 0) + 1;
+}
+// gesture training: success grows with practice and smartness
+export function doGesture(id) {
+  if (!pet || pet.newborn || act) return null;
+  const p = G.pet;
+  const practice = (p.prefs.play['g_' + id] || 0);
+  const chance = Math.min(0.95, 0.3 + p.stats.smart / 150 + practice * 0.04 - p.traits.stubborn * 0.15);
+  p.prefs.play['g_' + id] = practice + 1;
+  attendT = 3; faceTo(camYawForPet(), 1, 1);
+  if (Math.random() > chance) { trick('tilt', 1.4); say('?'); return false; }
+  if (id === 'sit') { ai.mode = 'sit'; ai.t = 2.5; }
+  else if (id === 'spin') trick('spin', 1.2);
+  else if (id === 'paw') trick('paw', 1.8);
+  else if (id === 'down') { ai.mode = 'trick'; ai.trick = 'down'; ai.t = 2.5; ai.tt = 0; }
+  happyT = 1.2; sfx.happy(); buzz(15);
+  burst(pet.root.position.clone().add(new THREE.Vector3(0, 1.1 * pet.scale, 0)), starTex, 6, 0.8, 0.16);
+  H0.onCare?.('train');
+  return true;
+}
+// daily best shot: once a day, when the pet is at its happiest
+let autoShotDay = '';
+function autoShot() {
+  const d = new Date().toDateString(); if (autoShotDay === d) return; autoShotDay = d;
+  setTimeout(() => { renderer.render(scene, camera); try { H0.onAutoShot?.(canvas.toDataURL('image/jpeg', 0.7)); } catch (e) { /* ignore */ } }, 400);
+}
+// sounds while walking: nail clicks on hard floors
+function stepSound(dt) {
+  if (ai.mode !== 'walk' || !pet || place !== 'room' || RM.floor === 'carpet') return;
+  ai.stepAcc = (ai.stepAcc || 0) + dt * (ai.speed || 1) * 4;
+  if (ai.stepAcc > 1) { ai.stepAcc = 0; noise(0.015, 0.03, 4200); }
+}
+export function petMoodPose() { return { stress: G.pet.hidden.stress, bored: G.pet.needs.bored }; }

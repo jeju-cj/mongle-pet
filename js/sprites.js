@@ -1,0 +1,71 @@
+// Small offscreen renderer: breed cards, widget pictures and the floating pet's walk frames.
+import * as THREE from 'three';
+import { buildPet, applyPose } from './model.js';
+
+let r = null, scene, cam;
+function setup() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  r = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(1); r.setSize(256, 256, false);
+  r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+  scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xfff4ea, 0xd9c8ff, 1.0));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(2, 4, 5); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xffe2f0, 1.2); rim.position.set(-3, 2, -3); scene.add(rim);
+  cam = new THREE.PerspectiveCamera(28, 1, 0.1, 30);
+}
+function frameTo(P, yawOff = 0, fixedBox) {
+  P.root.updateMatrixWorld(true);
+  const box = fixedBox || new THREE.Box3().setFromObject(P.root);
+  const ctr = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const rad = Math.max(size.x, size.y, size.z) * 0.64;
+  const dist = rad / Math.tan(THREE.MathUtils.degToRad(14));
+  cam.position.set(ctr.x + dist * yawOff, ctr.y + dist * 0.15, ctr.z + dist); cam.lookAt(ctr);
+  r.render(scene, cam);
+  return box;
+}
+function pose(P, name) {
+  const sleep = name === 'sleep';
+  applyPose(P, name === 'idle' || name === 'hungry' ? 1 : 0, sleep ? 1 : 0, 0, 0);
+  P.root.rotation.y = sleep ? 0.9 : 0.42;
+  P.head.rotation.set(sleep ? 0.35 : name === 'hungry' ? 0.18 : 0.02, sleep ? 0.2 : -0.3, sleep ? 0.35 : name === 'happy' ? 0.18 : 0.08);
+  const closed = sleep || name === 'happy';
+  P.eyes.forEach((e, i) => { e.visible = !closed; P.lids[i].visible = closed; P.lids[i].rotation.z = sleep ? Math.PI : 0; });
+  P.tongue.visible = name === 'happy' && !P.cat;
+}
+// one portrait as a data url
+export function portrait(sp, breed, opts = {}, name = 'idle') {
+  try {
+    if (!r) setup();
+    const P = buildPet(sp, breed, null, { g: 0.32, ...opts });
+    scene.add(P.root); pose(P, name); frameTo(P, 0.12);
+    const url = r.domElement.toDataURL('image/png');
+    scene.remove(P.root); return url;
+  } catch (e) { return ''; }
+}
+// everything the widget and floating pet need
+export function petSprites(sp, breed, opts) {
+  try {
+    if (!r) setup();
+    const P = buildPet(sp, breed, null, opts);
+    scene.add(P.root);
+    const out = {};
+    for (const n of ['idle', 'happy', 'sleep', 'hungry']) { pose(P, n); frameTo(P, 0.12); out[n] = r.domElement.toDataURL('image/png'); }
+    out.walk = [];
+    let box = null;
+    for (let i = 0; i < 8; i++) {
+      const ph = i / 8 * Math.PI * 2;
+      applyPose(P, 0, 0, ph, 1);
+      P.root.rotation.y = Math.PI / 2 - 0.25;
+      P.head.rotation.set(0.05 + Math.sin(ph * 2) * 0.03, -0.25, Math.sin(ph) * 0.04);
+      P.eyes.forEach((e, k) => { e.visible = true; P.lids[k].visible = false; });
+      P.tongue.visible = !P.cat;
+      if (P.tailSegs) P.tailSegs.forEach((sg, k) => { sg.rotation.z = Math.sin(ph - k * 0.5) * 0.2; }); else P.tail.rotation.y = Math.sin(ph) * 0.35;
+      box = frameTo(P, 0, box || undefined);
+      out.walk.push(r.domElement.toDataURL('image/png'));
+    }
+    applyPose(P, 1, 0, 0, 0); frameTo(P, 0, box); out.sit = r.domElement.toDataURL('image/png');
+    scene.remove(P.root);
+    return out;
+  } catch (e) { return null; }
+}
