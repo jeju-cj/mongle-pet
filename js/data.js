@@ -126,6 +126,7 @@ export const ENDINGS = [
   { id: 'library', name: '도서관 고양이', sp: 'cat', w: { calm: 1.2, smart: 1 }, text: '작은 책방의 마스코트 도서관 고양이가 됐어요.' },
   { id: 'napmaster', name: '낮잠 명인', sp: 'cat', w: { rest: 1 }, text: '햇살 아래 낮잠의 명인이 됐어요.' },
   { id: 'space', name: '우주 고양이', sp: 'cat', hidden: true, w: { curious: 1, smart: 1, brave: 1 }, req: s => s.stats.curious > 70 && s.stats.smart > 70 && s.stats.brave > 60, text: '별을 보던 아이가 우주 탐사대 고양이가 됐어요. (숨은 엔딩)' },
+  { id: 'influencer', name: '펫스타그램 스타', w: { charm: 1, social: 1 }, req: (p, S) => (S?.sns?.followers || 0) >= 5000, text: '팔로워가 줄을 서는 펫스타그램 스타가 됐어요. 광고 촬영이 끊이지 않아요.' },
   { id: 'hallabong', name: '한라봉 홍보대사', hidden: true, w: { charm: 1, social: 1, str: 0.5 }, req: s => s.hidden.bond > 90 && s.stats.charm > 60, text: '제주 한라봉 홍보대사가 됐어요. (숨은 엔딩)' }
 ];
 

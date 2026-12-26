@@ -185,3 +185,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-o
 .slots.s4 .slot{font-size:13px;line-height:1.3}
 .slots.s4 .slot small{display:block;font-size:11px;color:var(--soft)}
 .slot.done{opacity:.6}
+
+.snsp{margin:0;background:var(--card);border-radius:12px;overflow:hidden;box-shadow:0 2px 0 var(--line)}
+.snsp img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.snsp figcaption{font-size:12px;padding:5px 6px;color:var(--ink);line-height:1.35}
+.snsp small{color:var(--soft)}
+.album img[data-pic]{cursor:pointer}

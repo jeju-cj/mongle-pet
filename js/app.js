@@ -6,6 +6,7 @@ import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf
 import * as sim from './sim.js';
 import * as W from './world.js';
 import { portrait, petSprites } from './sprites.js';
+import * as SNS from './sns.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -319,7 +320,7 @@ W.hooks.onSelect = def => { selDef = def; if (sheetName === 'deco') renderSheet(
 
 // shop
 function shopHtml() {
-  const tabs = [['mart', '마트'], ['wear', '옷·액세서리'], ['furn', '가구'], ['salon', '미용실'], ['estate', '부동산']];
+  const tabs = [['mart', '마트'], ['wear', '옷·액세서리'], ['furn', '가구'], ['salon', '미용실'], ['estate', '부동산'], ['adopt', '입양센터']];
   let inner = '';
   if (shopTab === 'mart') inner = `<div class="grid3">${GOODS.map(g => `<button class="tile ${G.coins < g.price ? 'off' : ''}" data-buy="${g.id}">${g.name}<small>${esc(g.note)}</small><small>${won(g.price)}코인 · 보유 ${G.bag[g.id] || 0}</small></button>`).join('')}</div>`;
   if (shopTab === 'wear') {
@@ -329,12 +330,13 @@ function shopHtml() {
   if (shopTab === 'furn') inner = `<p class="label">가구는 꾸미기에서 사서 바로 놓아요.</p><button class="pill" data-go="deco">꾸미기 열기</button>`;
   if (shopTab === 'salon') inner = `<p class="label">털이 자라면 덥수룩해져요. 지금 털 길이 ${Math.round(G.pet.hidden.fur * 100)}%</p><button class="pill" data-salon="1">털 다듬기 (200코인)</button>`;
   if (shopTab === 'estate') inner = `<div class="grid3"><button class="tile ${G.yardOwned ? 'on' : ''}" data-estate="yard">마당<small>${G.yardOwned ? '열림' : '2,000코인'}</small><small>귤나무·풀장·꽃밭</small></button><button class="tile off" disabled>다락방<small>곧 열려요</small></button></div>`;
+  if (shopTab === 'adopt') { const n = 1 + G.others.length, price = ADOPT_PRICE[n]; inner = `<p class="label">코인을 모으면 새 가족을 데려올 수 있어요. 지금 ${n}마리, 최대 ${MAX_PETS}마리. 아이마다 따로 자라고, 이름표를 눌러 바꿔 가며 돌봐요.</p>${n < MAX_PETS ? `<button class="tile ${G.coins < price ? 'off' : ''}" data-adopt="1" style="width:100%">새 가족 입양<small>${won(price)}코인</small></button>` : '<p class="label">이미 세 아이와 함께 살고 있어요.</p>'}`; }
   return `<div class="chips" style="margin-bottom:8px">${tabs.map(([id, n]) => `<button data-shoptab="${id}" class="${shopTab === id ? 'on' : ''}">${n}</button>`).join('')}</div>${inner}`;
 }
 
 // more
 function moreHtml() {
-  const tabs = [['status', '상태'], ['album', '앨범'], ['dex', '도감'], ['settings', '설정']];
+  const tabs = [['status', '상태'], ['sns', '펫스타그램'], ['album', '앨범'], ['dex', '도감'], ['settings', '설정']];
   const p = G.pet; let inner = '';
   if (moreTab === 'status') {
     const T = sim.totalTurns(p), done = sim.turnsOf(p), pct = Math.min(100, Math.round(done / T * 100));
@@ -349,6 +351,7 @@ function moreHtml() {
     inner = cal + `<div class="bars">${bars}</div><p class="label">성격: ${esc(tr)} · 유대감 ${hearts} · 체형 ${p.hidden.weight > 0.65 ? '통통' : p.hidden.weight < 0.35 ? '날씬' : '보통'}${fav ? ` · 좋아하는 일: ${esc(ACTS.find(a => a.id === fav[0])?.name || '')}` : ''}</p>
       <p class="label">대회 ${TIERS[G.contest.tier]} · 우승 ${G.contest.wins}번 · 연속 접속 ${G.day.streak}일</p>`;
   }
+  if (moreTab === 'sns') inner = snsHtml();
   if (moreTab === 'album') inner = G.album.length ? `<div class="album">${G.album.slice().reverse().map(a => `<img src="${a.url}" alt="${esc(a.cap || '')}">`).join('')}</div>` : '<p class="label">인증샷과 오늘의 한 컷이 여기에 모여요.</p>';
   if (moreTab === 'dex') {
     const all = ENDINGS.filter(e => !e.sp || e.sp === p.sp);
@@ -370,6 +373,51 @@ function moreHtml() {
   return `<div class="chips" style="margin-bottom:8px">${tabs.map(([id, n]) => `<button data-moretab="${id}" class="${moreTab === id ? 'on' : ''}">${n}</button>`).join('')}</div>${inner}`;
 }
 
+// ---------- 펫스타그램 (optional) ----------
+function snsHtml() {
+  const sn = SNS.open(G);
+  if (!sn.on) return `<p class="label">하고 싶을 때만 하는 선택 놀이예요. ${esc(G.pet.name)}의 계정을 만들어 인증샷을 올리면 팔로워가 늘고, 인기가 많아지면 협찬이 들어와 코인을 벌 수 있어요.</p>
+    <button class="pill" id="sns-make" style="width:100%">계정 만들기</button>`;
+  const t = SNS.tierOf(sn.followers), nx = SNS.TIERS[t + 1];
+  const offers = sn.offers.filter(o => !o.done && o.until > Date.now());
+  return `<div class="row"><b>@${esc(sn.handle)}</b><span class="label" style="margin:0">${SNS.TIERS[t].name} · 팔로워 ${won(sn.followers)}${nx ? ` (다음 ${nx.name}: ${won(nx.at)})` : ''}</span></div>
+    <p class="label">오늘의 유행 태그 #${SNS.trendToday()} · 오늘 올릴 수 있는 글 ${SNS.postsLeft(G)}개 · 지금까지 번 코인 ${won(sn.earned)}</p>
+    <button class="pill mint" id="sns-post" style="width:100%" ${SNS.postsLeft(G) > 0 ? '' : 'disabled'}>새 게시물 올리기</button>
+    ${offers.length ? `<p class="label">협찬 제안</p>${offers.map(o => `<button class="act" data-offer="${o.id}"><b>${esc(o.brand)}</b><span>${esc(o.item)}을(를) 보내 줬어요. #${o.tag} 사진을 올려 주세요</span><em>+${won(o.reward)}</em></button>`).join('')}` : (t < 1 ? '<p class="label">팔로워 100명이 넘으면 협찬 제안이 들어와요.</p>' : '')}
+    ${sn.posts.length ? `<p class="label">내 게시물</p><div class="album">${sn.posts.map(p => `<figure class="snsp"><img src="${p.url}" alt=""><figcaption>♥ ${won(p.likes)} · #${esc(p.tag)}${p.sponsor ? ' · 협찬' : ''}<br><small>${esc(p.comments[0] || '')}</small></figcaption></figure>`).join('')}</div>` : '<p class="label">아직 올린 글이 없어요.</p>'}`;
+}
+async function snsPostFlow(offerId, url) {
+  const sn = SNS.open(G);
+  if (SNS.postsLeft(G) <= 0) { showTip('📱', '오늘은 두 개를 다 올렸어요. 내일 또 올려요', null, '', 5000); return; }
+  if (!url) {
+    if (!G.album.length) { showTip('📷', '먼저 오른쪽 아래 카메라로 사진을 찍어요', () => { closeSheet(); W.takePhoto(); }, '찍기', 6000); return; }
+    const pics = G.album.slice(-12).reverse();
+    const wait = modal(`<h3>올릴 사진 고르기</h3><div class="album">${pics.map((a, i) => `<img src="${a.url}" data-pic="${i}" alt="">`).join('')}</div>`, [['그만두기', -1]]);
+    let chosen = -1;
+    $('modal-card').querySelectorAll('[data-pic]').forEach(im => im.onclick = () => { chosen = +im.dataset.pic; $('modal-card').querySelector('[data-v="0"]').click(); });
+    await wait;
+    if (chosen < 0) return;
+    url = pics[chosen].url;
+  }
+  const offer = offerId ? sn.offers.find(o => o.id === offerId) : null;
+  const tr = SNS.trendToday();
+  const tags = offer ? [offer.tag] : SNS.TAGS;
+  const tag = await modal(`<h3>태그 고르기</h3><p>${offer ? `${esc(offer.brand)} 협찬 글이에요.` : `오늘의 유행은 #${tr}. 옷을 입히면 #패션, 방을 꾸미면 #집꾸미기가 잘 돼요.`}</p>`, tags.map(t => [`#${t}${t === tr ? ' (유행)' : ''}`, t]).concat([['그만두기', '']]));
+  if (!tag) return;
+  const r = SNS.post(G, url.length > 60000 ? await thumb(url) : url, tag, offer?.id);
+  if (!r) return;
+  if (r.reward) { G.coins += r.reward; coinFx(r.reward); }
+  persist(true);
+  showTip('📱', r.reward ? `협찬 글을 올렸어요! +${won(r.reward)}코인. 좋아요는 몇 시간 동안 늘어나요` : '올렸어요! 좋아요와 팔로워는 몇 시간 동안 천천히 늘어나요', null, '', 6000);
+  if (sheetName === 'more') renderSheet();
+}
+function snsTick() {
+  if (!G.sns?.on) return;
+  const r = SNS.update(G);
+  if (r.coins) { G.coins += r.coins; coinFx(r.coins); }
+  if (r.offer) setTimeout(() => showTip('📦', `${r.offer.brand}에서 협찬 제안이 왔어요! (+${won(r.offer.reward)})`, () => { moreTab = 'sns'; openSheet('more'); }, '보기', 8000), 1500);
+  if (r.coins || r.newFollowers || r.offer) { persist(); if (sheetName === 'more' && moreTab === 'sns') renderSheet(); hud(); }
+}
 function bindSheet(body) {
   body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
   body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { W.buzz(8); runSlotUI(b.dataset.act, b); });
@@ -379,6 +427,13 @@ function bindSheet(body) {
   body.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => W.rotateSel(+b.dataset.rot));
   const sd = body.querySelector('#sel-del'); if (sd) sd.onclick = () => { W.delSel(); renderSheet(); };
   body.querySelectorAll('[data-shoptab]').forEach(b => b.onclick = () => { shopTab = b.dataset.shoptab; renderSheet(); });
+  const sm = body.querySelector('#sns-make'); if (sm) sm.onclick = async () => {
+    const handle = (G.pet.name + '_jeju').replace(/\s/g, '');
+    const r = await modal(`<h3>펫스타그램 계정 만들기</h3><p>@${esc(handle)} 이름으로 만들어요. 게임 안에서만 있는 SNS라 진짜 인터넷에는 올라가지 않아요.</p>`, [['만들기', 1], ['그만두기', 0]]);
+    if (!r) return; SNS.create(G, handle); persist(true); renderSheet(); showTip('📱', '계정이 생겼어요! 인증샷을 올려 팔로워를 모아 보세요', null, '', 6000);
+  };
+  const sp = body.querySelector('#sns-post'); if (sp) sp.onclick = () => snsPostFlow();
+  body.querySelectorAll('[data-offer]').forEach(b => b.onclick = () => snsPostFlow(+b.dataset.offer));
   body.querySelectorAll('[data-moretab]').forEach(b => b.onclick = () => { moreTab = b.dataset.moretab; renderSheet(); });
   body.querySelectorAll('[data-go]').forEach(b => b.onclick = () => openSheet(b.dataset.go));
   body.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
@@ -393,6 +448,7 @@ function bindSheet(body) {
     W.rebuildPet(); W.say(w.wearing[x.slot] ? '어때, 잘 어울려?' : '시원하다!'); persist(); renderSheet(); refreshSprites();
   });
   body.querySelectorAll('[data-salon]').forEach(b => b.onclick = () => { if (G.coins < 200) return noMoney(200 - G.coins, b); G.coins -= 200; coinFx(-200); sim.careFx(G, 'groom'); W.rebuildPet(); W.say('머리 했어!'); persist(); renderSheet(); });
+  body.querySelectorAll('[data-adopt]').forEach(b => b.onclick = () => { const price = ADOPT_PRICE[1 + G.others.length]; if (G.coins < price) return noMoney(price - G.coins, b); closeSheet(); AD.extra = price; AD.modeDays = 56; adoptStep(1); });
   body.querySelectorAll('[data-estate]').forEach(b => b.onclick = () => {
     if (G.yardOwned) { W.goPlace('yard'); closeSheet(); return; }
     if (G.coins < 2000) return noMoney(2000 - G.coins, b);
@@ -476,11 +532,12 @@ async function openPhoto(url) {
   const render = () => {
     $('modal-card').innerHTML = `<figure class="polaroid"><img src="${out}" alt="인증샷"></figure>
       <div class="chips" style="justify-content:center;margin-bottom:10px">${[['white', '폴라로이드'], ['pink', '하트'], ['film', '필름']].map(([f, n]) => `<button data-frame="${f}" class="${frame === f ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="choices"><button class="pill" id="ph-save">${native ? '갤러리에 저장' : '사진 저장'}</button><button class="pill mint" id="ph-share">공유하기</button><button class="pill ghost" id="ph-close">닫기</button></div>`;
+      <div class="choices"><button class="pill" id="ph-save">${native ? '갤러리에 저장' : '사진 저장'}</button><button class="pill mint" id="ph-share">공유하기</button>${G.sns?.on ? '<button class="pill" id="ph-sns">펫스타그램에 올리기</button>' : ''}<button class="pill ghost" id="ph-close">닫기</button></div>`;
     $('modal').hidden = false;
     $('modal-card').querySelectorAll('[data-frame]').forEach(b => b.onclick = async () => { frame = b.dataset.frame; out = await draw(); render(); });
     $('ph-save').onclick = () => savePhoto(out);
     $('ph-share').onclick = () => sharePhoto(out);
+    const ps = $('ph-sns'); if (ps) ps.onclick = async () => { $('modal').hidden = true; await snsPostFlow(null, await thumb(out)); };
     $('ph-close').onclick = () => { $('modal').hidden = true; };
   };
   render();
@@ -689,7 +746,29 @@ function howTo() {
     <div><b>●</b><span>코인: 미션·아르바이트·대회로 모아서 가구·옷을 사요</span></div>
     <div><b>?</b><span>오른쪽 위 "할 일"에 지금 할 수 있는 일이 늘 떠 있어요</span></div></div>`, [['알겠어요', 1]]);
 }
-$('hud-name').onclick = () => { moreTab = 'status'; openSheet('more'); };
+$('hud-name').onclick = () => { W.audio(); if (G.others.length) familyModal(); else { moreTab = 'status'; openSheet('more'); } };
+// ---------- family: more than one pet, cared for one at a time ----------
+function tickOthers() { for (const o of G.others) sim.tick({ pet: o, marks: { poop: [1, 1, 1, 1] } }); }
+async function familyModal() {
+  closeSheet();
+  const all = [G.pet, ...G.others];
+  const rows = all.map((p, i) => `<button class="qi" data-pk="${i}"><i>${i ? '' : '★'}</i><span>${esc(p.name)}<small>${stageOf(p.week).name} · ${BREEDS[p.sp].find(b => b.id === p.breed).name} · 배 ${Math.round(p.needs.hunger)} · 기분 ${Math.round(100 - p.hidden.stress)}</small></span><em>${i ? '돌보기' : '지금'}</em></button>`).join('');
+  const wait = modal(`<h3>우리 아이들</h3><div>${rows}</div>`, [['상태 보기', 'status'], ['닫기', -1]]);
+  let chosen = -1;
+  $('modal-card').querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { chosen = +b.dataset.pk; $('modal-card').querySelector('[data-v="1"]').click(); });
+  const pick = await wait;
+  if (chosen > 0) { switchPet(chosen - 1); return; }
+  if (pick === 'status') { moreTab = 'status'; openSheet('more'); return; }
+}
+function switchPet(ix) {
+  tickOthers();
+  const next = G.others[ix];
+  G.pet.lastSeen = Date.now();
+  G.others[ix] = G.pet; G.pet = next;
+  sim.tick(G); sim.migratePet(G.pet);
+  W.rebuildPet(); hud(); refreshSprites(); persist(true);
+  W.say(G.pet.cat ? '냐앙~ 나 차례야?' : '멍! 나랑 놀아 줘!');
+}
 
 // ---------- gesture training ----------
 let gestureOn = false, gPts = [], gStart = 0, downCount = 0, downT = 0;
@@ -776,13 +855,16 @@ window.monglePetAction = (kind) => { // called by the Android widget buttons
 };
 
 // ---------- adoption ----------
-const AD = { sp: 'dog', breed: 'pom', coat: 0, eye: 0, name: '', modeDays: 56 };
+const AD = { sp: 'dog', breed: 'pom', coat: 0, eye: 0, name: '', modeDays: 56, extra: 0 };
+export const ADOPT_PRICE = [0, 3000, 8000]; // second and third child
+const MAX_PETS = 3;
 function adoptStep(step) {
   const el = $('adopt'); el.hidden = false;
   if (step === 1) {
-    el.innerHTML = `<h1>귤밭 입양센터</h1><p>함께 살 아이를 골라 주세요. 갓난아기 때부터 키워요.</p>
+    el.innerHTML = `<h1>귤밭 입양센터</h1><p>${AD.extra ? `함께 살 새 가족을 골라요. 데려오면 ${won(AD.extra)}코인이 들어요.` : '함께 살 아이를 골라 주세요. 갓난아기 때부터 키워요.'}</p>${AD.extra ? '<button class="pill ghost" id="ad-cancel" style="margin-bottom:8px">그만두기</button>' : ''}
       <div class="breeds"><button class="breed" data-sp="dog"><img alt="" src="${portrait('dog', 'pom')}"><b>강아지</b></button><button class="breed" data-sp="cat"><img alt="" src="${portrait('cat', 'cheese')}"><b>고양이</b></button></div>`;
     el.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { AD.sp = b.dataset.sp; AD.breed = BREEDS[AD.sp][0].id; AD.coat = 0; adoptStep(2); });
+    const cx = el.querySelector('#ad-cancel'); if (cx) cx.onclick = () => { AD.extra = 0; el.hidden = true; };
   }
   if (step === 2) {
     el.innerHTML = `<h1>품종 고르기</h1><p>${AD.sp === 'dog' ? '강아지' : '고양이'} ${BREEDS[AD.sp].length}종이 기다려요.</p>
@@ -815,6 +897,18 @@ function adoptStep(step) {
       const name = $('ad-name').value.trim().slice(0, 8);
       if (!name) { $('ad-name').classList.add('shake'); setTimeout(() => $('ad-name').classList.remove('shake'), 400); return; }
       AD.name = name;
+      if (AD.extra) { // a new sibling joins the family
+        if (G.coins < AD.extra) { noMoney(AD.extra - G.coins, $('ad-done')); return; }
+        G.coins -= AD.extra; coinFx(-AD.extra);
+        G.pet.lastSeen = Date.now();
+        G.others.push(G.pet);
+        G.pet = newPet(AD);
+        if (!G.dex.breeds.includes(AD.breed)) G.dex.breeds.push(AD.breed);
+        AD.extra = 0; el.hidden = true; persist(true);
+        W.rebuildPet(); hud(); refreshSprites();
+        showTip('🏠', `${josa(name, '이', '가')} 새 가족이 됐어요! 이름표를 누르면 아이들을 바꿔 가며 돌볼 수 있어요`, null, '', 8000);
+        return;
+      }
       G.pet = newPet(AD);
       if (!G.dex.breeds.includes(AD.breed)) G.dex.breeds.push(AD.breed);
       sim.newDay(G);
@@ -838,6 +932,8 @@ function startGame(fresh) {
   if (t.poops) W.addPoops(t.poops);
   hud(); wxText(); fetchWeather(); refreshSprites();
   setInterval(fetchWeather, 30 * 60 * 1000);
+  snsTick(); tickOthers();
+  setInterval(() => { snsTick(); tickOthers(); }, 60 * 1000);
   setInterval(() => { const r = sim.tick(G); if (r.poops) W.addPoops(r.poops); const nd2 = sim.newDay(G); if (nd2) { coinFx(nd2.gift); toast(`새 하루! 첫 인사 +${nd2.gift}`); } hud(); wxText(); persist(); }, 60 * 1000);
   setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);
   if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); G.firsts.howto = Date.now(); persist(); tipLast = 0; tipTick(); }, 600);

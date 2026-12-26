@@ -231,7 +231,7 @@ export function pickEnding(S) {
   let best = null, bestScore = -1;
   for (const e of ENDINGS) {
     if (e.sp && e.sp !== p.sp) continue;
-    if (e.req && !e.req(p)) continue;
+    if (e.req && !e.req(p, S)) continue;
     let sc = 0, wsum = 0;
     for (const [k, w] of Object.entries(e.w)) { sc += (st[k] || 0) * w; wsum += w; }
     sc /= wsum; if (e.hidden) sc += 15;

@@ -9,7 +9,7 @@ export function today() {
 export function freshSave() {
   return {
     v: 1, createdAt: Date.now(),
-    pet: null,
+    pet: null, others: [], sns: null,
     coins: 600,
     room: { wall: 'plain', floor: 'plain', items: [{ uid: 1, type: 'box', x: -1.7, z: -1.7, rot: 0.3 }], yardItems: [], store: [], owned: { wall: ['plain'], floor: ['plain'] } },
     yardOwned: false,
