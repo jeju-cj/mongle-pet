@@ -130,10 +130,13 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() { super.onPause(); web.onPause(); FloatingPet.setAppInFront(false); }
 
+    @Override protected void onStop() { super.onStop(); FloatingPet.setAppInFront(false); FloatingPet.ensure(this); }
+
     @Override
     protected void onResume() {
         super.onResume();
         FloatingPet.setAppInFront(true);
+        FloatingPet.ensure(this);
         web.onResume();
         if (onLocal && online()) { onLocal = false; web.loadUrl(APP_URL); return; }
         flushPending();
@@ -153,7 +156,8 @@ public class MainActivity extends Activity {
 
     private void startOverlay(boolean on) {
         Intent i = new Intent(this, FloatingPet.class);
-        if (!on) { stopService(i); return; }
+        Store.prefs(this).edit().putBoolean("overlay_on", on).apply();
+        if (!on) { FloatingPet.stoppedByUser = true; stopService(i); return; }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
         try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i); } catch (Exception e) { }
@@ -260,6 +264,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean isApp() { return true; }
+
+        @JavascriptInterface
+        public boolean canOverlay() { return MainActivity.this.canOverlay(); }
     }
 
     @Override

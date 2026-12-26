@@ -810,6 +810,7 @@ function startGame(fresh) {
   setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);
   if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); G.firsts.howto = Date.now(); persist(); tipLast = 0; tipTick(); }, 600);
   else if (nd) setTimeout(() => { coinFx(nd.gift); toast(nd.streak % 7 === 0 ? `7일 연속! 선물 +${nd.gift}` : `새 하루! 첫 인사 +${nd.gift}`); }, 1200);
+  if (G.settings.overlay && native?.canOverlay?.()) native.setOverlay(true); // keep the floating pet on after app updates
   native?.ready?.();
 }
 window.addEventListener('pagehide', () => { if (G.pet) G.pet.lastSeen = Date.now(); persist(true); });

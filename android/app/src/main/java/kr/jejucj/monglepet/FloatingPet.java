@@ -39,6 +39,7 @@ public class FloatingPet extends Service {
     @Override public IBinder onBind(Intent i) { return null; }
 
     static boolean running = false;
+    static boolean stoppedByUser = false;
     /** 앱 화면이 앞에 있으면 true: 그동안 화면 위 펫은 숨는다. */
     static volatile boolean appInFront = false;
     private static FloatingPet self;
@@ -56,7 +57,8 @@ public class FloatingPet extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (view != null) { loadSprites(); return START_STICKY; }
+        stoppedByUser = false;
+        if (view != null) { loadSprites(); applyVisibility(); return START_STICKY; }
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel("float", "화면 위 펫", NotificationManager.IMPORTANCE_MIN));
         PendingIntent open = PendingIntent.getActivity(this, 20, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -152,10 +154,39 @@ public class FloatingPet extends Service {
         }
     };
 
+    /** 최근 앱 목록에서 몽글펫을 밀어 지워도 화면 위 펫은 남는다: 잠깐 뒤 다시 띄운다. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        appInFront = false;
+        if (view != null) view.setVisibility(android.view.View.VISIBLE);
+        scheduleRestart(this, 1500);
+        super.onTaskRemoved(rootIntent);
+    }
+
+    static void scheduleRestart(android.content.Context c, long ms) {
+        if (!Store.prefs(c).getBoolean("overlay_on", false)) return;
+        try {
+            android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(ALARM_SERVICE);
+            Intent i = new Intent(c, FloatingPet.class);
+            PendingIntent pi = Build.VERSION.SDK_INT >= 26
+                ? PendingIntent.getForegroundService(c, 21, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
+                : PendingIntent.getService(c, 21, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            am.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + ms, pi);
+        } catch (Exception e) { }
+    }
+
+    /** 켜 두었는데 꺼져 있으면 다시 띄운다 (앱 열 때, 폰 켤 때). */
+    static void ensure(android.content.Context c) {
+        if (running || !Store.prefs(c).getBoolean("overlay_on", false)) return;
+        if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(c)) return;
+        try { Intent i = new Intent(c, FloatingPet.class); if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i); } catch (Exception e) { }
+    }
+
     @Override
     public void onDestroy() {
         running = false;
         self = null;
+        if (!stoppedByUser) scheduleRestart(this, 3000);
         h.removeCallbacksAndMessages(null);
         if (view != null) { try { wm.removeView(view); } catch (Exception e) { } view = null; }
         super.onDestroy();
