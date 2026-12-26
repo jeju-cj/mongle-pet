@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setCacheMode(online() ? WebSettings.LOAD_NO_CACHE : WebSettings.LOAD_CACHE_ELSE_NETWORK); // always the newest game when online
         web.addJavascriptInterface(new Bridge(), "MonglePet");
         web.setWebViewClient(new WebViewClient() {
             @Override
