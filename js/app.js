@@ -465,6 +465,14 @@ async function fetchWeather() {
   navigator.geolocation.getCurrentPosition(p => { wxPlace = '우리 동네'; go(p.coords.latitude, p.coords.longitude); }, fallback, { maximumAge: 3.6e6, timeout: 8000, enableHighAccuracy: false });
 }
 
+window.monglePetWeather = () => fetchWeather();
+// Android back button: close what is open first
+window.__appBack = () => {
+  if (!$('modal').hidden) { if ($('modal-card').querySelector('#ph-close')) $('modal').hidden = true; return true; }
+  if (gestureOn) { gestureOn = false; $('gesture').hidden = true; return true; }
+  if (sheetName) { closeSheet(); return true; }
+  return false;
+};
 // ---------- widget & floating pet sprites (APK) ----------
 let spriteTimer = 0;
 function refreshSprites() {
