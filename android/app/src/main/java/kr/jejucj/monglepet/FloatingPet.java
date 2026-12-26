@@ -39,6 +39,20 @@ public class FloatingPet extends Service {
     @Override public IBinder onBind(Intent i) { return null; }
 
     static boolean running = false;
+    /** 앱 화면이 앞에 있으면 true: 그동안 화면 위 펫은 숨는다. */
+    static volatile boolean appInFront = false;
+    private static FloatingPet self;
+
+    /** 앱이 앞으로 오거나 뒤로 갈 때 MainActivity가 부른다. */
+    static void setAppInFront(boolean front) {
+        appInFront = front;
+        FloatingPet s = self;
+        if (s != null) s.h.post(s::applyVisibility);
+    }
+    private void applyVisibility() {
+        if (view == null) return;
+        view.setVisibility(appInFront ? android.view.View.GONE : android.view.View.VISIBLE);
+    }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -52,6 +66,7 @@ public class FloatingPet extends Service {
             if (Build.VERSION.SDK_INT >= 34) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(2, n);
         } catch (Exception e) { stopSelf(); return START_NOT_STICKY; }
+        self = this;
         show();
         running = true;
         return START_STICKY;
@@ -103,6 +118,7 @@ public class FloatingPet extends Service {
             }
         });
         try { wm.addView(view, lp); } catch (Exception e) { stopSelf(); return; }
+        applyVisibility();
         nextRest = System.currentTimeMillis() + 8000;
         h.post(step);
     }
@@ -111,6 +127,8 @@ public class FloatingPet extends Service {
     private final Runnable step = new Runnable() {
         @Override public void run() {
             if (view == null) return;
+            if (appInFront) { if (view.getVisibility() != android.view.View.GONE) view.setVisibility(android.view.View.GONE); h.postDelayed(this, 500); return; }
+            if (view.getVisibility() != android.view.View.VISIBLE) view.setVisibility(android.view.View.VISIBLE);
             long now = System.currentTimeMillis();
             if (!dragging) {
                 if (Store.night()) { if (sleep != null) view.setImageBitmap(sleep); view.setScaleX(1); h.postDelayed(this, 2000); return; }
@@ -137,6 +155,7 @@ public class FloatingPet extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        self = null;
         h.removeCallbacksAndMessages(null);
         if (view != null) { try { wm.removeView(view); } catch (Exception e) { } view = null; }
         super.onDestroy();

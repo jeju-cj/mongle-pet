@@ -128,11 +128,12 @@ public class MainActivity extends Activity {
         });
     }
 
-    @Override protected void onPause() { super.onPause(); web.onPause(); }
+    @Override protected void onPause() { super.onPause(); web.onPause(); FloatingPet.setAppInFront(false); }
 
     @Override
     protected void onResume() {
         super.onResume();
+        FloatingPet.setAppInFront(true);
         web.onResume();
         if (onLocal && online()) { onLocal = false; web.loadUrl(APP_URL); return; }
         flushPending();
