@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { texture as designTex } from './design.js';
 import { LOOK, mat, ball, mesh, lerp, SPH_LO, addFur, addOutlines } from './lib.js';
 
 export const BREEDS = {
@@ -356,7 +357,8 @@ export const WEAR = [
   { id: 'tshirt', slot: 'body', name: '줄무늬 티', price: 150, color: 0x7ec8ff },
   { id: 'raincoat', slot: 'body', name: '노란 우비', price: 250, color: 0xffd34d },
   { id: 'sweater', slot: 'body', name: '겨울 니트', price: 400, color: 0xe0453a },
-  { id: 'hanbok', slot: 'body', name: '꼬까 한복', price: 600, color: 0xff8fa0 }
+  { id: 'hanbok', slot: 'body', name: '꼬까 한복', price: 600, color: 0xff8fa0 },
+  { id: 'mytee', slot: 'body', name: '내 디자인 티', price: 0, color: 0xffffff, custom: true }
 ];
 function dressUp(P, outfit) {
   const { headR, bodyY, bodyLen, bodyW } = P.dims;
@@ -395,6 +397,7 @@ function dressUp(P, outfit) {
   if (body) {
     const g = new THREE.Group();
     const shell = ball(body.color, bodyW * 1.06, 0.47, bodyLen * 0.8); shell.position.set(0, P.dims.bodyY + 0.02, 0.03); g.add(shell);
+    if (body.id === 'mytee' && outfit.design) { const t = designTex(outfit.design, [3, 2]); if (t) { shell.material = shell.material.clone(); shell.material.map = t; shell.material.color.set(0xffffff); shell.material.needsUpdate = true; } }
     if (body.id === 'tshirt') for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 6, 32), mat(0xffffff)); b.scale.set(bodyW * 1.08, 0.48, 1); b.position.set(0, P.dims.bodyY + 0.02, -bodyLen * 0.3 + i * bodyLen * 0.3); g.add(b); }
     if (body.id === 'raincoat') { const hood = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.02, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(body.color)); hood.rotation.x = -0.5; hood.position.set(0, headR * 0.05, -headR * 0.1); P.head.add(hood); }
     if (body.id === 'hanbok') { const coll = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.05, 8, 32), mat(0xffffff)); coll.position.set(0, P.dims.bodyY + 0.2, bodyLen * 0.58); coll.rotation.x = Math.PI / 2 - 0.5; g.add(coll); const knot = ball(0x7ec8ff, 0.07, 0.05, 0.04); knot.position.set(0.08, P.dims.bodyY + 0.02, bodyLen * 0.86); g.add(knot); }

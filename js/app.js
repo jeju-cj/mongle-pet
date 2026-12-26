@@ -7,6 +7,7 @@ import * as sim from './sim.js';
 import * as W from './world.js';
 import { portrait, petSprites } from './sprites.js';
 import * as SNS from './sns.js';
+import * as D from './design.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -311,7 +312,8 @@ function decoHtml() {
   return `<p class="label">${place === 'yard' ? '마당' : '방'}을 꾸며요. 가구를 누르면 돌리기 버튼이 떠요. 끌어서 옮겨요.</p>
   <div class="row" id="sel-tools" ${selDef ? '' : 'hidden'}><b>${selDef ? esc(selDef.name) : ''}</b><button class="pill ghost" data-rot="1">왼쪽 돌리기</button><button class="pill ghost" data-rot="-1">오른쪽 돌리기</button><button class="pill ghost" id="sel-del">창고에 넣기</button></div>
   <p class="label">가구 사서 놓기</p>
-  <div class="chips">${CATALOG.map(c => { const st = R.store.filter(t => t === c.id).length; return `<button data-add="${c.id}" class="${st ? 'stock' : G.coins < c.price ? 'poor' : ''}">${c.name}${st ? `<small>창고 ${st}</small>` : price(c.price)}</button>`; }).join('')}</div>
+  <div class="chips">${CATALOG.filter(c => !c.custom).map(c => { const st = R.store.filter(t => t === c.id).length; return `<button data-add="${c.id}" class="${st ? 'stock' : G.coins < c.price ? 'poor' : ''}">${c.name}${st ? `<small>창고 ${st}</small>` : price(c.price)}</button>`; }).join('')}</div>
+  ${designsHtml()}
   ${place === 'room' ? `<p class="label">벽지</p><div class="chips">${WALLS.map(w => `<button data-wall="${w.id}" class="${w.id === R.wall ? 'on' : ''}">${w.name}${R.owned.wall.includes(w.id) ? '<small>보유</small>' : price(w.price)}</button>`).join('')}</div>
   <p class="label">바닥</p><div class="chips">${FLOORS.map(f => `<button data-floor="${f.id}" class="${f.id === R.floor ? 'on' : ''}">${f.name}${R.owned.floor.includes(f.id) ? '<small>보유</small>' : price(f.price)}</button>`).join('')}</div>` : ''}`;
 }
@@ -325,7 +327,7 @@ function shopHtml() {
   if (shopTab === 'mart') inner = `<div class="grid3">${GOODS.map(g => `<button class="tile ${G.coins < g.price ? 'off' : ''}" data-buy="${g.id}">${g.name}<small>${esc(g.note)}</small><small>${won(g.price)}코인 · 보유 ${G.bag[g.id] || 0}</small></button>`).join('')}</div>`;
   if (shopTab === 'wear') {
     const w = G.wardrobe;
-    inner = `<p class="label">산 옷은 다시 누르면 입히고 벗겨요.</p><div class="grid3">${WEAR.map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; return `<button class="tile ${on ? 'on' : ''} ${!own && G.coins < x.price ? 'off' : ''}" data-wear="${x.id}">${x.name}<small>${own ? (on ? '입는 중' : '보유') : won(x.price) + '코인'}</small></button>`; }).join('')}</div>`;
+    inner = `<p class="label">산 옷은 다시 누르면 입히고 벗겨요.</p><div class="grid3">${WEAR.filter(x => !x.custom).map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; return `<button class="tile ${on ? 'on' : ''} ${!own && G.coins < x.price ? 'off' : ''}" data-wear="${x.id}">${x.name}<small>${own ? (on ? '입는 중' : '보유') : won(x.price) + '코인'}</small></button>`; }).join('')}</div>`;
   }
   if (shopTab === 'furn') inner = `<p class="label">가구는 꾸미기에서 사서 바로 놓아요.</p><button class="pill" data-go="deco">꾸미기 열기</button>`;
   if (shopTab === 'salon') inner = `<p class="label">털이 자라면 덥수룩해져요. 지금 털 길이 ${Math.round(G.pet.hidden.fur * 100)}%</p><button class="pill" data-salon="1">털 다듬기 (200코인)</button>`;
@@ -418,12 +420,61 @@ function snsTick() {
   if (r.offer) setTimeout(() => showTip('📦', `${r.offer.brand}에서 협찬 제안이 왔어요! (+${won(r.offer.reward)})`, () => { moreTab = 'sns'; openSheet('more'); }, '보기', 8000), 1500);
   if (r.coins || r.newFollowers || r.offer) { persist(); if (sheetName === 'more' && moreTab === 'sns') renderSheet(); hud(); }
 }
+// ---------- 마이 디자인 ----------
+function designsHtml() {
+  const list = G.designs || [];
+  return `<p class="label">마이 디자인: 도안에 픽셀로 그려서 벽지·바닥·러그·티셔츠로 써요 (${list.length}/${D.MAX_DESIGNS})</p>
+    <div class="dz-list">${list.map(d => `<button class="dz-item" data-dz="${d.id}"><img src="${D.dataUrl(d, 2)}" alt=""><small>${esc(d.name)}</small></button>`).join('')}
+    ${list.length < D.MAX_DESIGNS ? '<button class="dz-item dz-new" data-dz-new="1"><b>+</b><small>새 도안</small></button>' : ''}</div>`;
+}
+async function newDesign() {
+  const kind = await modal('<h3>어떤 도안에 그릴까요?</h3><p>무늬는 벽지·바닥·러그에, 티셔츠는 아이 옷에 잘 어울려요. 둘 다 어디든 쓸 수 있어요.</p>', [['무늬', 'pattern'], ['티셔츠', 'shirt'], ['그만두기', '']]);
+  if (!kind) return;
+  editDesign(D.blank(kind), true);
+}
+function editDesign(d, isNew) {
+  closeSheet();
+  D.openEditor(d, saved => {
+    G.designs = G.designs || [];
+    const i = G.designs.findIndex(x => x.id === saved.id);
+    if (i >= 0) G.designs[i] = saved; else G.designs.push(saved);
+    D.setDesigns(G.designs); persist(true);
+    W.refreshRoom(); W.rebuildPet();
+    showTip('🎨', isNew ? '저장했어요! 꾸미기 > 마이 디자인에서 눌러 벽지·바닥·러그·옷으로 써 보세요' : '고친 그림이 바로 적용됐어요', () => openSheet('deco'), '쓰러 가기', 7000);
+    if (!G.firsts.design) { const c = sim.firstTime(G, 'design', 50); coinFx(c); }
+  }, () => openSheet('deco'), W.buzz);
+}
+async function designActions(id) {
+  const d = (G.designs || []).find(x => x.id === id); if (!d) return;
+  const inRoom = W.getPlace() === 'room';
+  const opts = [['그림 고치기', 'edit']];
+  if (inRoom) opts.push(['벽지로 쓰기', 'wall'], ['바닥으로 쓰기', 'floor']);
+  opts.push(['러그로 놓기 (100코인)', 'rug'], ['티셔츠로 입히기', 'tee'], ['지우기', 'del'], ['닫기', '']);
+  const a = await modal(`<h3>${esc(d.name)}</h3><img class="dz-big" src="${D.dataUrl(d, 6)}" alt="">`, opts);
+  if (a === 'edit') return editDesign(d, false);
+  if (a === 'wall' || a === 'floor') { G.room[a] = 'd:' + id; W.refreshRoom(); persist(true); W.say('새 무늬 좋아!'); }
+  if (a === 'rug') { const r = W.addItem('drug', { design: id }); if (r.need) return noMoney(r.need); persist(true); }
+  if (a === 'tee') { G.wardrobe.wearing.body = 'mytee'; G.wardrobe.wearing.design = id; W.rebuildPet(); refreshSprites(); persist(true); W.say('내가 그린 옷이다!'); }
+  if (a === 'del') {
+    const ok = await modal(`<p>${esc(d.name)} 도안을 지울까요? 이 무늬를 쓰던 벽지·바닥·러그·옷은 기본으로 돌아가요.</p>`, [['지우기', 1], ['그만두기', 0]]);
+    if (!ok) return;
+    G.designs = G.designs.filter(x => x.id !== id); D.setDesigns(G.designs);
+    if (G.room.wall === 'd:' + id) G.room.wall = 'plain';
+    if (G.room.floor === 'd:' + id) G.room.floor = 'plain';
+    G.room.items = G.room.items.filter(it => it.design !== id); G.room.yardItems = G.room.yardItems.filter(it => it.design !== id);
+    if (G.wardrobe.wearing.design === id) { delete G.wardrobe.wearing.body; delete G.wardrobe.wearing.design; }
+    W.refreshRoom(); W.rebuildPet(); persist(true);
+  }
+  if (a && a !== 'del' && sheetName) renderSheet();
+}
 function bindSheet(body) {
   body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
   body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { W.buzz(8); runSlotUI(b.dataset.act, b); });
   body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const r = W.addItem(b.dataset.add); if (r.need) noMoney(r.need, b); else { firstReward('deco'); persist(); renderSheet(); hud(); } });
   body.querySelectorAll('[data-wall]').forEach(b => b.onclick = () => { const r = W.buyTheme('wall', b.dataset.wall, WALLS.find(w => w.id === b.dataset.wall).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
   body.querySelectorAll('[data-floor]').forEach(b => b.onclick = () => { const r = W.buyTheme('floor', b.dataset.floor, FLOORS.find(f => f.id === b.dataset.floor).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
+  body.querySelectorAll('[data-dz]').forEach(b => b.onclick = () => designActions(b.dataset.dz));
+  body.querySelectorAll('[data-dz-new]').forEach(b => b.onclick = () => newDesign());
   body.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => W.rotateSel(+b.dataset.rot));
   const sd = body.querySelector('#sel-del'); if (sd) sd.onclick = () => { W.delSel(); renderSheet(); };
   body.querySelectorAll('[data-shoptab]').forEach(b => b.onclick = () => { shopTab = b.dataset.shoptab; renderSheet(); });
@@ -928,6 +979,7 @@ function startGame(fresh) {
   const nd = sim.newDay(G);
   sim.fixMissions(G);
   sim.migratePet(G.pet);
+  G.designs = G.designs || []; D.setDesigns(G.designs);
   W.initWorld(G);
   if (t.poops) W.addPoops(t.poops);
   hud(); wxText(); fetchWeather(); refreshSprites();

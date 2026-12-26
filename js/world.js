@@ -535,9 +535,9 @@ export function setMode(m) {
   if (m === 'care') { selected = null; markSelected(); }
   else { clearProp(); act = null; ai.mode = 'idle'; ai.t = 2; }
 }
-export function addItem(type) {
+export function addItem(type, extra) {
   const def = CATALOG.find(c => c.id === type);
-  const si = RM.store.indexOf(type);
+  const si = def.custom ? -1 : RM.store.indexOf(type);
   if (si < 0) {
     if (G.coins < def.price) return { need: def.price - G.coins };
     G.coins -= def.price; H0.onSpend?.(def.price);
@@ -549,7 +549,7 @@ export function addItem(type) {
   }
   spot = spot || { x: 0, z: 0 };
   const uid = Math.max(0, ...RM.items.map(i => i.uid || 0), ...RM.yardItems.map(i => i.uid || 0)) + 1;
-  const it = { uid, type, x: spot.x, z: spot.z, rot: 0 };
+  const it = { uid, type, x: spot.x, z: spot.z, rot: 0, ...(extra || {}) };
   curItems().push(it);
   const f = makeFurniture(it); furn.add(f);
   f.userData.drop = 1; f.position.y = 1.5;
@@ -588,9 +588,9 @@ function placeRotUi() {
 export function delSel() {
   if (!selected) return;
   const uid = selected.userData.item.uid;
-  RM.store.push(selected.userData.item.type);
+  if (!selected.userData.def.custom) RM.store.push(selected.userData.item.type); // design rugs are made again from 마이 디자인
   if (place === 'room') RM.items = RM.items.filter(i => i.uid !== uid); else RM.yardItems = RM.yardItems.filter(i => i.uid !== uid);
-  say('창고에 넣었어요');
+  say(selected.userData.def.custom ? '치웠어요' : '창고에 넣었어요');
   burst(selected.position.clone().add(new THREE.Vector3(0, 0.3, 0)), starTex, 8, 0.9, 0.18);
   furn.remove(selected); selected = null; markSelected(); persist(); tone(500, 200, 0.15, 'sine', 0.15);
 }

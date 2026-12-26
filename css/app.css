@@ -191,3 +191,24 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-o
 .snsp figcaption{font-size:12px;padding:5px 6px;color:var(--ink);line-height:1.35}
 .snsp small{color:var(--soft)}
 .album img[data-pic]{cursor:pointer}
+
+.dz-list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:6px}
+.dz-item{border:2px solid var(--line);background:var(--card);border-radius:12px;padding:4px;display:grid;gap:2px;place-items:center}
+.dz-item img{width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:6px;background:repeating-conic-gradient(#efe6df 0 25%,#f8f2ec 0 50%) 0 0/10px 10px}
+.dz-item small{font-size:11px;color:var(--soft);white-space:nowrap;overflow:hidden;max-width:100%}
+.dz-new b{font-size:26px;color:var(--acc);font-weight:400;line-height:1.6}
+.dz-big{display:block;width:160px;height:160px;margin:6px auto;image-rendering:pixelated;border-radius:10px;background:repeating-conic-gradient(#efe6df 0 25%,#f8f2ec 0 50%) 0 0/12px 12px}
+.designer{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column;padding:calc(10px + var(--safe-t)) 12px calc(12px + var(--safe-b));gap:8px;overflow:auto}
+.dz-head{display:flex;gap:8px;align-items:center}
+.dz-name{flex:1;font:inherit;font-size:18px;border:2px solid var(--line);border-radius:12px;padding:8px 12px;background:#fff}
+.dz-head .tx{background:var(--chip);color:var(--ink)}
+.dz-hint{margin:0;font-size:13px;color:var(--soft)}
+.dz-stage{display:grid;place-items:center}
+.dz-cv{width:min(92vw,420px);height:min(92vw,420px);image-rendering:pixelated;border-radius:10px;box-shadow:0 4px 16px #0002;touch-action:none;background:#fff}
+.dz-tools{display:flex;flex-wrap:wrap;gap:6px}
+.dz-tools button{border:2px solid var(--line);background:#fff;border-radius:12px;padding:8px 10px;font:inherit;font-size:14px}
+.dz-tools button.on{border-color:var(--acc);background:#ffe9dc}
+.dz-pal{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+.dz-pal button{aspect-ratio:1;border-radius:10px;border:3px solid #fff;box-shadow:0 0 0 1px var(--line);background:repeating-conic-gradient(#efe6df 0 25%,#fff 0 50%) 0 0/10px 10px;font-size:16px;color:var(--soft)}
+.dz-pal button.on{box-shadow:0 0 0 3px var(--acc)}
+.dz-foot{display:flex;gap:8px;justify-content:flex-end;margin-top:auto}

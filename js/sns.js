@@ -26,7 +26,7 @@ export function postsLeft(S) { const s = open(S); if (s.day.date !== today()) s.
 // how many likes a post can reach: who the pet is, what it wears, how the home looks, and picking the trend
 export function targetLikes(S, tag, offer) {
   const s = open(S), p = S.pet;
-  const outfit = Object.keys(S.wardrobe.wearing || {}).length;
+  const outfit = Object.keys(S.wardrobe.wearing || {}).filter(k => k !== 'design').length;
   const deco = (S.room.items || []).length + (S.room.wall !== 'plain' ? 2 : 0) + (S.room.floor !== 'plain' ? 2 : 0);
   let fit = 1;
   if (tag === '패션') fit = outfit ? 1.2 + outfit * 0.15 : 0.6;

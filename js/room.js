@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LOOK, mat, ball, mesh, rbox, canvasTex, addOutlines, noOutline } from './lib.js';
+import { texture as designTex } from './design.js';
 
 export const ROOM = { half: 3, wallH: 2.8 };
 
@@ -14,6 +15,7 @@ export const FLOORS = [
 ];
 
 function wallTex(id) {
+  if (id && id.startsWith('d:')) { const t = designTex(id.slice(2), [6, 3]); if (t) return t; id = 'plain'; }
   return canvasTex(256, 256, (x, w, h) => {
     if (id === 'plain') {
       x.fillStyle = '#f7f3ee'; x.fillRect(0, 0, w, h);
@@ -34,6 +36,7 @@ function wallTex(id) {
   }, [3, 1.6]);
 }
 function floorTex(id) {
+  if (id && id.startsWith('d:')) { const t = designTex(id.slice(2), [6, 6], '#e9dcc6'); if (t) return t; id = 'plain'; }
   return canvasTex(512, 512, (x, w, h) => {
     if (id === 'plain') {
       x.fillStyle = '#e9dcc6'; x.fillRect(0, 0, w, h);
@@ -72,6 +75,7 @@ export const CATALOG = [
   { id: 'toybox', name: '장난감 상자', r: 0.42, price: 250 },
   { id: 'lamp', name: '스탠드 조명', r: 0.3, price: 300 },
   { id: 'rug', name: '동그란 러그', r: 1.1, walk: true, flat: true, price: 350 },
+  { id: 'drug', name: '내 디자인 러그', r: 0.9, walk: true, flat: true, price: 100, custom: true },
   { id: 'table', name: '티 테이블', r: 0.5, price: 400 },
   { id: 'shelf', name: '책장', r: 0.6, price: 600 },
   { id: 'house', name: '강아지 집', r: 0.75, price: 800 },
@@ -79,8 +83,15 @@ export const CATALOG = [
   { id: 'sofa', name: '미니 소파', r: 0.85, price: 1200 }
 ];
 
-function build(id) {
+function build(id, item) {
   const g = new THREE.Group();
+  if (id === 'drug') { // a square rug that shows one of the player's pixel designs
+    const t = item && item.design ? designTex(item.design, [1, 1], '#fff6ee') : null;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.03, 1.5), mat(0xffffff, { map: t, flat: true, rough: 0.95 }));
+    m.position.y = 0.016; m.receiveShadow = true; g.add(m);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.02, 1.56), mat(0xf1dccd, { flat: true })); edge.position.y = 0.01; g.add(edge);
+    return g;
+  }
   if (id === 'box') {
     const kraft = 0xd9b07a;
     const base = rbox(0.9, 0.05, 0.7, 0.02, kraft); base.position.y = 0.025; g.add(base);
@@ -200,7 +211,7 @@ function build(id) {
 
 export function makeFurniture(item) {
   const def = CATALOG.find(c => c.id === item.type);
-  const g = build(item.type);
+  const g = build(item.type, item);
   g.position.set(item.x, 0, item.z); g.rotation.y = item.rot || 0;
   g.userData.item = item; g.userData.def = def;
   g.traverse(o => { o.userData.furniture = g; });
