@@ -267,6 +267,59 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean canOverlay() { return MainActivity.this.canOverlay(); }
+
+        /** 몽글펫 배경화면 고르기: 시스템 미리보기 화면에서 '배경화면 설정'을 누르면 된다. */
+        @JavascriptInterface
+        public void setWallpaper() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+                    i.putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, new android.content.ComponentName(MainActivity.this, PetWallpaper.class));
+                    startActivity(i);
+                } catch (Exception e) {
+                    try { startActivity(new Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)); } catch (Exception e2) { }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean wallpaperOn() {
+            try {
+                android.app.WallpaperInfo wi = android.app.WallpaperManager.getInstance(MainActivity.this).getWallpaperInfo();
+                return wi != null && getPackageName().equals(wi.getPackageName());
+            } catch (Exception e) { return false; }
+        }
+
+        /** 배경화면 뒤에 깔 사진을 갤러리에서 고른다 (권한 필요 없음). */
+        @JavascriptInterface
+        public void pickWallpaperPhoto() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+                try { startActivityForResult(Intent.createChooser(i, "배경 사진 고르기"), 7); } catch (Exception e) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void clearWallpaperPhoto() {
+            new File(getFilesDir(), "wall.jpg").delete();
+            Store.prefs(MainActivity.this).edit().putLong("wall_t", System.currentTimeMillis()).apply();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != 7 || result != RESULT_OK || data == null || data.getData() == null) return;
+        try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
+            if (b == null) return;
+            int max = 2000; float s = Math.min(1f, (float) max / Math.max(b.getWidth(), b.getHeight()));
+            if (s < 1f) b = android.graphics.Bitmap.createScaledBitmap(b, (int) (b.getWidth() * s), (int) (b.getHeight() * s), true);
+            try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "wall.jpg"))) { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out); }
+            Store.prefs(this).edit().putLong("wall_t", System.currentTimeMillis()).apply();
+            web.evaluateJavascript("window.monglePetWallPhoto && window.monglePetWallPhoto()", null);
+        } catch (Exception e) { }
     }
 
     @Override

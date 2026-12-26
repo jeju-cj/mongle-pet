@@ -344,7 +344,12 @@ function moreHtml() {
   }
   if (moreTab === 'settings') {
     const s = G.settings, t = (k, n) => `<button data-set="${k}" class="${s[k] ? 'on' : ''}">${n} ${s[k] ? '켬' : '끔'}</button>`;
-    inner = `<div class="chips" style="flex-wrap:wrap">${t('sound', '소리')}${t('vibe', '진동')}${t('weather', '실제 날씨')}${native ? t('notify', '알림') + t('overlay', '화면 위 펫') : ''}</div>
+    inner = `<div class="chips" style="flex-wrap:wrap">${t('sound', '소리')}${t('vibe', '진동')}${t('weather', '실제 날씨')}${native ? t('notify', '알림') : ''}</div>
+      ${native ? `<p class="label">밖에서 펫 보기</p><div class="chips" style="flex-wrap:wrap">
+        <button data-petout="wall" class="${native.wallpaperOn?.() ? 'on' : ''}">바탕화면에서만<small>${native.wallpaperOn?.() ? '사용 중' : '배경화면'}</small></button>
+        <button data-petout="overlay" class="${s.overlay ? 'on' : ''}">모든 화면 위<small>${s.overlay ? '사용 중' : '다른 앱 위'}</small></button>
+        <button data-petout="off">끄기</button></div>
+        <div class="row" style="margin-top:6px"><button class="pill ghost" id="wall-photo">배경 사진 고르기</button><button class="pill ghost" id="wall-sky">하늘 배경으로</button></div>` : ''}
       <p class="label">날씨 미리보기</p><div class="chips">${[['auto', '실제'], ['clear', '맑음'], ['rain', '비'], ['snow', '눈'], ['night', '밤']].map(([m, n]) => `<button data-wxm="${m}">${n}</button>`).join('')}</div>
       <p class="label">다른 폰으로 옮기기</p><div class="row"><button class="pill ghost" id="bk-out">백업 코드 복사</button><button class="pill ghost" id="bk-in">백업 코드 붙여넣기</button></div>
       <p class="label">도움말</p><button class="pill ghost" id="howto2">하는 법 다시 보기</button>
@@ -389,6 +394,15 @@ function bindSheet(body) {
     if (k === 'overlay') native?.setOverlay?.(G.settings.overlay);
     if (k === 'notify') native?.setNotify?.(G.settings.notify);
   });
+  body.querySelectorAll('[data-petout]').forEach(b => b.onclick = () => {
+    const k = b.dataset.petout;
+    if (k === 'wall') { if (G.settings.overlay) { G.settings.overlay = false; native?.setOverlay?.(false); } native?.setWallpaper?.(); showTip('🏠', '미리보기에서 [배경화면 설정]을 누르면 바탕화면에서만 걸어 다녀요', null, '', 7000); }
+    if (k === 'overlay') { G.settings.overlay = true; native?.setOverlay?.(true); }
+    if (k === 'off') { G.settings.overlay = false; native?.setOverlay?.(false); if (native?.wallpaperOn?.()) showTip('🏠', '배경화면은 폰의 배경화면 설정에서 다른 그림으로 바꾸면 꺼져요', null, '', 7000); }
+    persist(); renderSheet();
+  });
+  const wp = body.querySelector('#wall-photo'); if (wp) wp.onclick = () => native?.pickWallpaperPhoto?.();
+  const ws = body.querySelector('#wall-sky'); if (ws) ws.onclick = () => { native?.clearWallpaperPhoto?.(); toast('배경을 하늘색으로 바꿨어요'); };
   body.querySelectorAll('[data-wxm]').forEach(b => b.onclick = () => { W.setWeatherMode(b.dataset.wxm); wxText(); });
   const bo = body.querySelector('#bk-out'); if (bo) bo.onclick = async () => { const code = exportBackup(G); try { await navigator.clipboard.writeText(code); toast('백업 코드를 복사했어요. 새 폰에서 붙여넣기 하세요.'); } catch (e) { modal(`<p>아래 코드를 길게 눌러 복사하세요.</p><textarea style="width:100%;height:120px;user-select:text">${esc(code)}</textarea>`, [['닫기', 1]]); } };
   const bi = body.querySelector('#bk-in'); if (bi) bi.onclick = async () => {
@@ -617,6 +631,7 @@ const TIPS = [
   ['👕', '[가게]에서 옷과 액세서리를 사서 입혀 줄 수 있어요', () => { shopTab = 'wear'; openSheet('shop'); }],
   ['🌳', '[가게] > 부동산에서 마당을 열면 밖에서도 놀아요', () => { shopTab = 'estate'; openSheet('shop'); }],
   ['📱', '홈 화면에 몽글펫 위젯을 놓으면 밖에서도 밥을 줄 수 있어요', null],
+  ...(native ? [['🏠', '더보기 > 설정 > 바탕화면에서만: 우리 아이가 바탕화면에서 걸어 다녀요', () => { moreTab = 'settings'; openSheet('more'); }]] : []),
   ['🌧', '게임 날씨와 시간은 지금 내 동네 날씨·시간을 따라가요', null]
 ];
 let tipIx = 0;
@@ -720,6 +735,7 @@ async function fetchWeather() {
 }
 
 window.monglePetWeather = () => fetchWeather();
+window.monglePetWallPhoto = () => toast('배경화면 사진을 바꿨어요');
 // Android back button: close what is open first
 window.__appBack = () => {
   if (!$('modal').hidden) { if ($('modal-card').querySelector('#ph-close')) $('modal').hidden = true; return true; }
