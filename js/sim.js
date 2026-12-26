@@ -11,14 +11,23 @@ export const MODES = [
   { days: 56, name: '8주', sub: '추천, 느긋하게' },
   { days: 84, name: '12주', sub: '천천히 오래' }
 ];
-export const totalTurns = p => (p.modeDays || 26) * 2; // older pets: one turn = one game week
+export const totalTurns = p => p.tv === 2 ? p.modeDays * 4 : p.modeDays ? p.modeDays * 2 : 52; // tv2: four real-time slots a day
+// schedule slots follow the real clock; each can be done once a day, only in its own hours
+export const SLOTS = [
+  { name: '아침', from: 6, to: 11 }, { name: '점심', from: 11, to: 17 },
+  { name: '저녁', from: 17, to: 22 }, { name: '밤', from: 22, to: 6 }
+];
+export function slotNow(d = new Date()) { const h = d.getHours(); return h >= 6 && h < 11 ? 0 : h >= 11 && h < 17 ? 1 : h >= 17 && h < 22 ? 2 : 3; }
+export function schedToday(p) { const d = today(); if (!p.sched || p.sched.date !== d) p.sched = { date: d, done: [null, null, null, null] }; return p.sched; }
+export function migratePet(p) { if (p && p.modeDays && p.tv !== 2) { p.turns = Math.round(turnsOf(p) * 2); p.tv = 2; } }
 export const turnsOf = p => p.turns ?? p.week;
 // turns still needed until a game week (e.g. the next stage)
 export function turnsToWeek(p, wk) { return Math.max(0, Math.ceil(wk * totalTurns(p) / 52 - 1e-9) - turnsOf(p)); }
 // change the speed and keep how far along the pet is
 export function setGrowthMode(p, days) {
+  migratePet(p);
   const frac = turnsOf(p) / totalTurns(p);
-  p.modeDays = days;
+  p.modeDays = days; p.tv = 2;
   p.turns = Math.round(frac * totalTurns(p));
   p.week = Math.floor(p.turns * 52 / totalTurns(p) + 1e-9);
 }
@@ -99,7 +108,7 @@ function runAct(S, a) {
   // success: high stress or a stubborn mood can make a class go badly
   const fail = a.kind !== '쉬기' && a.kind !== '돌봄' && Math.random() < 0.08 + Math.max(0, stress - 60) / 100 + p.traits.stubborn * 0.06;
   r.ok = !fail;
-  const mult = (fail ? 0.4 : (1 + (p.hidden.bond / 200))) * Math.min(1, 56 / totalTurns(p)); // longer modes: smaller steps, same end
+  const mult = (fail ? 0.4 : (1 + (p.hidden.bond / 200))) * Math.min(1.5, 168 / totalTurns(p)); // longer modes: smaller steps, same end
   for (const [k, v] of Object.entries(a.fx)) {
     const raw = v * mult * (v > 0 ? 1 + (Math.random() * 0.4 - 0.1) : 1);
     const d = Math.trunc(raw) + (Math.random() < Math.abs(raw % 1) ? Math.sign(raw) : 0);
@@ -136,7 +145,29 @@ function failLine(a, p) {
   return p.hidden.stress > 60 ? '스트레스가 쌓여서 집중을 못 했어요. 쉬는 칸을 넣어 주세요.' : '오늘은 딴짓을 많이 했어요.';
 }
 
-// finish a day (three slots) = one game week
+// do one real-time slot now (아침/점심/저녁/밤): returns null if this slot is closed or already done
+export function runSlot(S, actId, now = new Date()) {
+  const p = S.pet, sc = schedToday(p), i = slotNow(now);
+  if (sc.done[i]) return null;
+  const a = ACTS.find(x => x.id === actId); if (!a) return null;
+  if (i === 3 && !['쉬기', '돌봄'].includes(a.kind)) return null; // night: only rest
+  if (a.cost && S.coins < a.cost) return { need: a.cost - S.coins };
+  const result = runAct(S, a);
+  sc.done[i] = a.id;
+  const beforeStage = stageOf(p.week);
+  p.turns = turnsOf(p) + 1;
+  p.week = Math.floor(p.turns * 52 / totalTurns(p) + 1e-9);
+  const afterStage = stageOf(p.week);
+  const out = { result, slot: i, stageUp: beforeStage.id !== afterStage.id ? afterStage : null, event: null, contest: null, ending: null };
+  if (out.stageUp) S.coins += 200;
+  const season = seasonOf(p.week), si = stageIndex(p.week);
+  if (si >= 1 && p.week % 13 === 12 && S.contest.lastSeason !== p.week) out.contest = CONTESTS.find(c => c.season === season);
+  if (p.week >= 52 && !p.ending) out.ending = pickEnding(S);
+  else if (!out.contest && !out.stageUp && Math.random() < Math.min(0.3, 20 / totalTurns(p))) out.event = pickEvent(S);
+  return out;
+}
+
+// finish a day (three slots) = one game week (old flow, kept for older saves)
 export function runDay(S) {
   const p = S.pet;
   const results = S.day.slots.map(id => runAct(S, ACTS.find(a => a.id === id)));

@@ -34,7 +34,7 @@ export function newPet({ sp, breed, coat, eye, name, modeDays }) {
   if (seasonTrait[0] in traits) traits[seasonTrait[0]] = seasonTrait[1];
   return {
     sp, breed, coat: coat || 0, eye: eye || 0, name: name || '몽이',
-    bornAt: born.getTime(), week: 0, turns: 0, modeDays: modeDays || 56, restCount: 0,
+    bornAt: born.getTime(), week: 0, turns: 0, modeDays: modeDays || 56, tv: 2, restCount: 0,
     stats: { str: 5, agi: 5, smart: 5, charm: 5, calm: 5, brave: 5, social: 5, curious: 5 },
     hidden: { bond: 20, stress: 10, weight: 0.5, dirt: 0, fur: 0.3 },
     traits,

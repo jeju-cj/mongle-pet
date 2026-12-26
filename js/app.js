@@ -205,7 +205,7 @@ function careHtml() {
 function doCare(id, el) {
   const p = G.pet, b = G.bag;
   W.audio();
-  if (stageOf(p.week).id === 'newborn' && ['premium', 'water', 'snack', 'brush', 'ball', 'train'].includes(id)) { showTip('💤', `갓난아기라 아직 못 해요. 하루 일과를 ${toStage()}번 더 보내 아기가 되면 할 수 있어요`, () => openSheet('day'), '하루 일과'); return; }
+  if (stageOf(p.week).id === 'newborn' && ['premium', 'water', 'snack', 'brush', 'ball', 'train'].includes(id)) { showTip('💤', `갓난아기라 아직 못 해요. 일과를 ${toStage()}번 더 해서 아기가 되면 할 수 있어요`, () => openSheet('day'), '하루 일과'); return; }
   if (id === 'feed') { if (!W.feedPet('feed')) toast('지금은 바빠요'); else closeSheet(); }
   else if (id === 'premium') { if (!b.premium) { toast('가게 마트에서 좋은 사료를 살 수 있어요'); return; } if (W.feedPet('premium')) { b.premium--; closeSheet(); } }
   else if (id === 'water') { if (W.waterPet()) closeSheet(); }
@@ -221,36 +221,43 @@ function doCare(id, el) {
   persist();
 }
 
-// day schedule
+// day schedule: four slots that follow the real clock, one activity per slot
+const hh = h => `${h}시`;
 function dayHtml() {
-  const p = G.pet, acts = sim.actsFor(G);
-  const slots = G.day.slots, names = ['아침', '낮', '저녁'];
-  const left = 2 - G.day.turns;
-  const full = slots.every(Boolean);
+  const p = G.pet, acts = sim.actsFor(G), sc = sim.schedToday(p), cur = sim.slotNow();
   const kinds = ['돌봄', '교실', '활동', '쉬기', '아르바이트'];
   const fx = a => Object.entries(a.fx).map(([k, v]) => `${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}`).join(' · ') + (a.stress ? ` · 스트레스 ${a.stress > 0 ? '+' : ''}${a.stress}` : '');
-  return `<p class="label">칸을 고르고 아래에서 할 일을 넣어요. 세 칸을 채우고 하루를 보내면 아이가 조금씩 자라요. (오늘 ${left > 0 ? left + '번 더' : '끝, 내일 또 해요'})</p>
-  <div class="slots">${slots.map((s, i) => { const a = s && ACTS.find(x => x.id === s); return `<button class="slot ${slotSel === i ? 'sel' : ''}" data-slot="${i}"><b>${names[i]}</b>${a ? esc(a.name) : '비어 있음'}</button>`; }).join('')}</div>
-  <div class="row" style="margin-bottom:10px"><button class="pill mint" id="run-day" ${full && left > 0 ? '' : 'disabled'}>하루 보내기</button><span class="label" style="margin:0">스트레스 ${Math.round(p.hidden.stress)} · 코인 ${won(G.coins)}</span></div>
-  ${kinds.map(k => { const list = acts.filter(a => a.kind === k); if (!list.length) return ''; return `<p class="label">${k}</p>` + list.map(a => `<button class="act" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc(fx(a) || '푹 쉬어요')}</span><em class="${a.cost ? 'cost' : ''}">${a.cost ? '−' + a.cost : a.earn ? '+' + a.earn[0] + '~' + a.earn[1] : '무료'}</em></button>`).join(''); }).join('')}`;
+  const slotCard = (sl, i) => {
+    const done = sc.done[i] && ACTS.find(x => x.id === sc.done[i]);
+    const state = done ? esc(done.name) : i === cur ? '지금 할 수 있어요' : (i < cur && new Date().getHours() >= 6) ? '지나갔어요' : `${hh(sl.from)}부터`;
+    return `<div class="slot ${i === cur && !done ? 'sel' : ''} ${done ? 'done' : ''}"><b>${sl.name}</b><small>${hh(sl.from)}~${hh(sl.to)}</small>${state}</div>`;
+  };
+  const open = !sc.done[cur];
+  const night = cur === 3;
+  const list = acts.filter(a => !night || ['쉬기', '돌봄'].includes(a.kind));
+  return `<p class="label">하루 일과는 진짜 시간에 맞춰 한 칸씩 해요. ${open ? `지금은 <b>${sim.SLOTS[cur].name}</b> 시간, 아래에서 할 일을 누르면 바로 해요.` : `${sim.SLOTS[cur].name} 일과는 끝났어요. 다음은 ${sim.SLOTS[(cur + 1) % 4].name}(${hh(sim.SLOTS[(cur + 1) % 4].from)})에 열려요.`}</p>
+  <div class="slots s4">${sim.SLOTS.map(slotCard).join('')}</div>
+  <p class="label">스트레스 ${Math.round(p.hidden.stress)} · 코인 ${won(G.coins)}${night ? ' · 밤에는 쉬는 일만 할 수 있어요' : ''}</p>
+  ${open ? kinds.map(k => { const l = list.filter(a => a.kind === k); if (!l.length) return ''; return `<p class="label">${k}</p>` + l.map(a => `<button class="act" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc(fx(a) || '푹 쉬어요')}</span><em class="${a.cost ? 'cost' : ''}">${a.cost ? '−' + a.cost : a.earn ? '+' + a.earn[0] + '~' + a.earn[1] : '무료'}</em></button>`).join(''); }).join('') : ''}`;
 }
-async function runDay() {
-  const left = 2 - G.day.turns; if (left <= 0) return;
-  const cost = G.day.slots.reduce((s, id) => s + (ACTS.find(a => a.id === id).cost || 0), 0);
-  if (G.coins < cost) { noMoney(cost - G.coins); return; }
+async function runSlotUI(actId, el) {
+  const out = sim.runSlot(G, actId);
+  if (!out) { showTip('⏰', '이 시간대 일과는 이미 했어요. 다음 시간대에 다시 와요', null, '', 5000); renderSheet(); return; }
+  if (out.need) { noMoney(out.need, el); return; }
   closeSheet();
-  const out = sim.runDay(G);
   persist(true);
-  for (const r of out.results) {
-    W.trick(r.act.scene === 'walk' ? 'sniff' : r.act.scene === 'sleep' ? 'yawn' : r.act.scene, 2.5);
-    await modal(`<h3>${esc(r.act.name)}</h3><p>${esc(r.line)}</p><div class="gains">${Object.entries(r.gains).map(([k, v]) => `<span class="${v < 0 ? 'minus' : ''}">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : ''}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}</div>`, [['다음', 1]]);
-  }
+  const r = out.result;
+  W.trick(r.act.scene === 'walk' ? 'sniff' : r.act.scene === 'sleep' ? 'yawn' : r.act.scene, 2.5);
+  if (r.coins) coinFx(r.coins);
+  await modal(`<h3>${sim.SLOTS[out.slot].name} · ${esc(r.act.name)}</h3><p>${esc(r.line)}</p><div class="gains">${Object.entries(r.gains).map(([k, v]) => `<span class="${v < 0 ? 'minus' : ''}">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : ''}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}</div>`, [['좋아요', 1]]);
   showCoins(); W.rebuildPet(); hud();
   if (out.stageUp) { W.say('쑥 자랐어요!'); await modal(`<h3>${esc(josa(G.pet.name, '이', '가'))} ${josa(out.stageUp.name, '이', '가')} 됐어요!</h3><p>몸이 자라고 할 수 있는 일이 늘었어요. 성장 축하 코인 +200</p>`, [['좋아요', 1]]); G.pet.firstPhotos[out.stageUp.id] = Date.now(); }
   if (out.event) await runEvent(out.event);
   if (out.contest) await runContest(out.contest);
   if (out.ending) await showEnding(out.ending);
   hud(); persist(true); nudgeGuide();
+  const nx = sim.SLOTS[(out.slot + 1) % 4];
+  setTimeout(() => showTip('⏰', `다음 일과는 ${nx.name}(${hh(nx.from)})에 열려요`, null, '', 5000), 600);
 }
 async function runEvent(e) {
   const pick = await modal(`<h3>${SEASONS[seasonOf(G.pet.week)]}의 일</h3><p>${esc(e.text)}</p>`, e.choices.map((c, i) => [c[0], i]));
@@ -334,7 +341,7 @@ function moreHtml() {
     const stg = [['아기', 2], ['어린이', 9], ['청소년', 27], ['어른', 52]];
     const nxt = stg.find(x => p.week < x[1]);
     const cal = `<p class="label">성장 달력 · ${(p.modeDays || 26) / 7}주 모드</p><div class="growbar"><i style="width:${pct}%"></i>${stg.map(([n, w]) => `<b style="left:${Math.round(w / 52 * 100)}%" class="${p.week >= w ? 'on' : ''}"><span>${n}</span></b>`).join('')}</div>
-      <p class="label">${done >= T ? '1살이 됐어요!' : `1살까지 하루 일과 ${T - done}번 (하루 2번이면 약 ${Math.ceil((T - done) / 2)}일)`}${nxt ? ` · ${nxt[0]}까지 ${sim.turnsToWeek(p, nxt[1])}번` : ''}</p>`;
+      <p class="label">${done >= T ? '1살이 됐어요!' : `1살까지 일과 ${T - done}번 (하루 4번이면 약 ${Math.ceil((T - done) / 4)}일)`}${nxt ? ` · ${nxt[0]}까지 ${sim.turnsToWeek(p, nxt[1])}번` : ''}</p>`;
     const bars = STATS.map(([k, n]) => `<div class="bar"><span>${n}</span><i><em style="width:${Math.round(p.stats[k])}%"></em></i><b>${Math.round(p.stats[k])}</b></div>`).join('');
     const tr = TRAITS.map(([k, n]) => [n, p.traits[k]]).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]).join(', ');
     const hearts = '♥'.repeat(Math.max(1, Math.round(p.hidden.bond / 20)));
@@ -365,9 +372,7 @@ function moreHtml() {
 
 function bindSheet(body) {
   body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
-  body.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { slotSel = +b.dataset.slot; renderSheet(); });
-  body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { G.day.slots[slotSel] = b.dataset.act; slotSel = Math.min(2, slotSel + 1); W.buzz(6); persist(); renderSheet(); if (sim.turnsOf(G.pet) < 1 && G.day.slots.every(Boolean)) showTip('☀', '세 칸이 다 찼어요. [하루 보내기]를 눌러요', null, '', 5000); });
-  const rd = body.querySelector('#run-day'); if (rd) rd.onclick = runDay;
+  body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { W.buzz(8); runSlotUI(b.dataset.act, b); });
   body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const r = W.addItem(b.dataset.add); if (r.need) noMoney(r.need, b); else { firstReward('deco'); persist(); renderSheet(); hud(); } });
   body.querySelectorAll('[data-wall]').forEach(b => b.onclick = () => { const r = W.buyTheme('wall', b.dataset.wall, WALLS.find(w => w.id === b.dataset.wall).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
   body.querySelectorAll('[data-floor]').forEach(b => b.onclick = () => { const r = W.buyTheme('floor', b.dataset.floor, FLOORS.find(f => f.id === b.dataset.floor).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
@@ -524,7 +529,7 @@ function questList() {
   const tut = [
     { id: 'feed', t: nb ? '젖병 주기' : '밥 주기', h: '아래 돌보기 → ' + (nb ? '젖병' : '밥'), done: f.feed, go: () => openSheet('care') },
     { id: 'rub', t: '머리 쓰다듬기', h: '아이 머리를 손가락으로 살살 문질러요', done: f.rub, go: () => hint('머리를 손가락으로 왔다 갔다 문질러 보세요. 하트가 나와요') },
-    { id: 'day', t: '하루 일과 보내기', h: '아래 하루 일과 → 칸 3개 채우고 하루 보내기', done: sim.turnsOf(p) >= 1, go: () => openSheet('day') },
+    { id: 'day', t: '하루 일과 하기', h: '아래 하루 일과 → 지금 시간대 할 일 하나 고르기', done: sim.turnsOf(p) >= 1, go: () => openSheet('day') },
     { id: 'photo', t: '인증샷 찍기', h: '오른쪽 아래 카메라 버튼', done: f.photo, go: () => hint('오른쪽 아래 카메라 버튼을 누르면 찍혀요') },
     { id: 'deco', t: '가구 하나 사서 놓기', h: '아래 꾸미기 → 가구 고르기', done: f.deco || G.room.items.length > 1, go: () => openSheet('deco') },
     ...(nb ? [] : [{ id: 'belly', t: '배 보여 주기', h: '아이 몸을 톡톡톡 세 번 빠르게 눌러요', done: f.belly, go: () => hint('몸(머리 말고)을 톡톡톡 빠르게 세 번 눌러 보세요') }])
@@ -536,8 +541,8 @@ function questList() {
   if (n.clean < 40) now.push({ t: '꼬질꼬질해요', h: '돌보기 → 목욕', go: () => openSheet('care') });
   if (!nb && n.bored < 40) now.push({ t: '심심해해요', h: '돌보기 → 공놀이', go: () => openSheet('care') });
   if (p.hidden.stress > 60) now.push({ t: '스트레스가 많아요', h: '하루 일과에 낮잠·마사지 넣기', go: () => openSheet('day') });
-  const left = 2 - G.day.turns;
-  if (left > 0) now.push({ t: `하루 일과 (오늘 ${left}번 남음)`, h: '하루를 보내면 자라고 능력치가 올라요', go: () => openSheet('day') });
+  const cs = sim.slotNow();
+  if (!sim.schedToday(p).done[cs]) now.push({ t: `${sim.SLOTS[cs].name} 일과 하기`, h: `지금(${sim.SLOTS[cs].from}~${sim.SLOTS[cs].to}시)만 할 수 있어요`, go: () => openSheet('day') });
   const miss = G.day.missions.map(id => ({ id, name: MISSIONS.find(m => m[0] === id)[1], done: G.day.done.includes(id) }));
   return { tut: tut.filter(x => !x.done).slice(0, 2), tutLeft: tut.filter(x => !x.done).length, tutTotal: tut.length, now, miss, nb };
 }
@@ -554,7 +559,7 @@ function renderQuest() {
   const row = (i, t, h, extra, cls, k) => `<button class="qi ${cls || ''}" data-q="${k}"><i>${i}</i><span>${esc(t)}<small>${esc(h)}</small></span>${extra ? `<em>${extra}</em>` : ''}</button>`;
   const acts = [];
   let html = `<div class="qhead"><h4>할 일</h4><button class="tx" id="q-x" aria-label="할 일 닫기">✕</button></div>`;
-  if (q.nb) html += `<p class="qn">${esc(josa(p.name, '은', '는'))} 갓난아기라 하루 대부분 자요. 젖병을 주고 하루 일과를 ${toStage()}번 더 보내면 아기가 돼서 같이 놀 수 있어요.</p>`;
+  if (q.nb) html += `<p class="qn">${esc(josa(p.name, '은', '는'))} 갓난아기라 하루 대부분 자요. 젖병을 주고 시간대마다 일과를 하면 ${toStage()}번 뒤 아기가 돼서 같이 놀 수 있어요.</p>`;
   if (q.tut.length) { html += `<h4>처음 해 보기 (${q.tutTotal - q.tutLeft}/${q.tutTotal})</h4>`; q.tut.forEach(x => { acts.push(x.go); html += row('★', x.t, x.h, '', '', acts.length - 1); }); }
   if (q.now.length) { html += '<h4>지금 하면 좋아요</h4>'; q.now.forEach(x => { acts.push(x.go); html += row('!', x.t, x.h, '', '', acts.length - 1); }); }
   html += '<h4>오늘 미션 (하나에 +20)</h4>';
@@ -581,7 +586,7 @@ function pickAsk() {
   if (list.length) { list.sort((a, b) => a[0] - b[0]); return { t: list[0][1], go: list[0][2], urgent: list[0][0] < 30 }; }
   if (sleeping) return null;
   const extra = [];
-  if (2 - G.day.turns > 0) extra.push(['오늘은 뭐 하고 놀아요?', () => openSheet('day')]);
+  if (!sim.schedToday(p).done[sim.slotNow()]) extra.push([`${sim.SLOTS[sim.slotNow()].name}엔 뭐 하고 놀아요?`, () => openSheet('day')]);
   if (G.day.missions.includes('photo') && !G.day.done.includes('photo')) extra.push(['사진 찍어 주세요!', () => W.takePhoto()]);
   if (!nb && G.day.missions.includes('train') && !G.day.done.includes('train')) extra.push(['새 재주 배우고 싶어요', () => doCare('train')]);
   if (!nb && G.day.missions.includes('brush') && !G.day.done.includes('brush')) extra.push(['빗질해 주세요', () => doCare('brush')]);
@@ -620,10 +625,9 @@ const seenTip = id => (G.firsts['tip_' + id] ? true : (G.firsts['tip_' + id] = D
 function nextGuide() {
   const p = G.pet, f = G.firsts, nb = stageOf(p.week).id === 'newborn';
   if (!f.feed) return ['🍼', nb ? '아래 [돌보기]를 눌러 젖병을 줘 보세요' : '아래 [돌보기]를 눌러 밥을 줘 보세요', () => openSheet('care')];
-  if (sim.turnsOf(p) < 1 && !G.day.slots.some(Boolean)) return ['☀', '[하루 일과]에서 아침·낮·저녁 칸을 채우면 하루가 지나고 아이가 자라요', () => openSheet('day')];
-  if (sim.turnsOf(p) < 1 && !G.day.slots.every(Boolean)) return ['☀', '빈 칸을 누르고 아래 목록에서 할 일을 골라 세 칸을 다 채워요', () => openSheet('day')];
-  if (sim.turnsOf(p) < 1) return ['☀', '세 칸이 다 찼어요. [하루 보내기]를 눌러요', () => openSheet('day')];
-  if (nb) return ['💤', `갓난아기라 대부분 자요. 하루 일과를 ${toStage()}번 더 보내면 깨어 노는 아기가 돼요`, () => openSheet('day')];
+  if (sim.turnsOf(p) < 1) return ['☀', `지금은 ${sim.SLOTS[sim.slotNow()].name} 시간이에요. [하루 일과]에서 할 일을 하나 골라요. 일과를 할수록 자라요`, () => openSheet('day')];
+  if (nb && !sim.schedToday(p).done[sim.slotNow()]) return ['☀', `${sim.SLOTS[sim.slotNow()].name} 일과를 할 수 있어요. 일과를 ${toStage()}번 더 하면 깨어 노는 아기가 돼요`, () => openSheet('day')];
+  if (nb) return ['💤', `갓난아기라 대부분 자요. 일과를 ${toStage()}번 더 하면 아기가 돼요. 다음 일과는 ${sim.SLOTS[(sim.slotNow() + 1) % 4].name}에 열려요`, null];
   if (!f.rub) return ['☝', '아이 머리를 손가락으로 살살 문질러 쓰다듬어 보세요', null];
   if (!f.belly) return ['✦', '아이 몸을 톡톡톡 빠르게 세 번 누르면 배를 보여 줘요', null];
   if (!f.photo) return ['📷', '오른쪽 아래 카메라로 인증샷을 찍어 앨범에 남겨요', () => W.takePhoto()];
@@ -659,7 +663,7 @@ setInterval(tipTick, 5000);
 function sheetTip(name) {
   const t = {
     care: ['🍼', '누르면 바로 해 줘요. 회색 버튼은 눌러 보면 언제부터 되는지 알려 줘요'],
-    day: ['☀', '위 칸(아침·낮·저녁)을 고르고 아래에서 할 일을 눌러 넣어요. 하루에 두 번 보낼 수 있어요'],
+    day: ['☀', '일과는 진짜 시간대(아침·점심·저녁·밤)마다 한 번씩. 지금 할 일을 누르면 바로 해요'],
     deco: ['🪑', '가구를 사면 방에 놓여요. 방의 가구를 누르면 돌리기 버튼이 뜨고, 끌면 옮겨져요'],
     shop: ['🛒', '마트 물건은 가방에 들어가고, 돌보기에서 써요'],
     more: ['📖', '상태에서 능력치와 성격을, 도감에서 모은 엔딩을 볼 수 있어요']
@@ -670,7 +674,7 @@ let hintT = 0;
 function hint(t) { showTip('☝', t, null, '', 6000); }
 W.hooks.onHint = kind => {
   const now = Date.now(); if (now - hintT < 4000) return; hintT = now;
-  if (kind === 'newborn') showTip('💤', `갓난아기라 자는 중이에요. 하루 일과를 ${toStage()}번 더 보내면 깨어 노는 아기가 돼요`, () => openSheet('day'), '하루 일과');
+  if (kind === 'newborn') showTip('💤', `갓난아기라 자는 중이에요. 일과를 ${toStage()}번 더 하면 깨어 노는 아기가 돼요`, () => openSheet('day'), '하루 일과');
   else showTip('💤', W.weatherNow().phase === 'night' ? '밤이라 자고 있어요. 아침 7시쯤 일어나요' : '낮잠 자는 중이에요. 조금 있으면 일어나요', null, '', 5000);
 };
 W.hooks.onRub = () => { if (!G.firsts.rub) { const c = sim.firstTime(G, 'rub', 30); coinFx(c); toast(`처음 쓰다듬기! +${c}`); hud(); persist(); } };
@@ -681,7 +685,7 @@ function howTo() {
     <div><b>✦</b><span>몸을 톡톡톡 세 번 누르면 배를 보여 줘요 (아기부터)</span></div>
     <div><b>↔</b><span>빈 곳을 끌면 방을 돌려 보고, 두 손가락으로 확대·축소해요</span></div>
     <div><b>🍼</b><span>돌보기: 밥·물·목욕·빗질·공놀이. 목욕과 빗질은 아이를 문질러요</span></div>
-    <div><b>☀</b><span>하루 일과: 아침·낮·저녁 칸을 채우고 하루 보내기를 누르면 조금씩 자라요 (하루 2번, 키우기 모드에 따라 4·8·12주 뒤 1살)</span></div>
+    <div><b>☀</b><span>하루 일과: 아침·점심·저녁·밤, 진짜 그 시간에만 한 번씩 할 수 있어요. 할 때마다 조금씩 자라요 (키우기 모드에 따라 4·8·12주 뒤 1살)</span></div>
     <div><b>●</b><span>코인: 미션·아르바이트·대회로 모아서 가구·옷을 사요</span></div>
     <div><b>?</b><span>오른쪽 위 "할 일"에 지금 할 수 있는 일이 늘 떠 있어요</span></div></div>`, [['알겠어요', 1]]);
 }
@@ -829,6 +833,7 @@ function startGame(fresh) {
   const t = sim.tick(G);
   const nd = sim.newDay(G);
   sim.fixMissions(G);
+  sim.migratePet(G.pet);
   W.initWorld(G);
   if (t.poops) W.addPoops(t.poops);
   hud(); wxText(); fetchWeather(); refreshSprites();
