@@ -607,12 +607,12 @@ async function addAlbum(url, cap) {
 // save with a visible 'saving…' then 'saved' state on the button and a check badge over the photo
 function savePhoto(dataUrl, btn) {
   const name = `monglepet_${Date.now()}.jpg`;
-  if (btn) { if (btn.classList.contains('busy')) return; btn.classList.remove('ok', 'fail'); btn.classList.add('busy'); btn.disabled = true; btn.innerHTML = '<i class="spin"></i>저장 중…'; }
+  if (btn) { if (btn.classList.contains('busy')) return; btn.classList.remove('ok', 'fail'); btn.classList.add('busy'); btn.disabled = true; btn.innerHTML = '<i class="spin"></i>저장중'; }
   const finish = ok => {
     W.buzz(ok ? [12, 40, 20] : [30, 40, 30]);
-    if (btn) { btn.classList.remove('busy'); btn.classList.add(ok ? 'ok' : 'fail'); btn.innerHTML = ok ? '✓ 저장 완료' : '다시 저장하기'; btn.disabled = !!ok; }
+    if (btn) { btn.classList.remove('busy'); btn.classList.add(ok ? 'ok' : 'fail'); btn.innerHTML = ok ? '✓ 완료' : '다시 저장하기'; btn.disabled = !!ok; }
     const fig = document.querySelector('.polaroid');
-    if (fig && ok) { const b = document.createElement('div'); b.className = 'savedbadge'; b.innerHTML = '<b>✓</b><span>갤러리에 저장했어요</span>'; fig.appendChild(b); setTimeout(() => b.remove(), 1800); }
+    if (fig && ok) { const b = document.createElement('div'); b.className = 'savedbadge'; b.innerHTML = '<b>✓</b><span>완료</span>'; fig.appendChild(b); setTimeout(() => b.remove(), 1800); }
     if (!ok) toast('저장하지 못했어요. 다시 눌러 주세요');
   };
   // let the 'saving' state paint before the (blocking) native call
