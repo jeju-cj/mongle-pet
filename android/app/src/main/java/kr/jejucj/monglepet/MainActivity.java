@@ -211,7 +211,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void saveState(String json) { Store.saveState(MainActivity.this, json); PetWidget.refresh(MainActivity.this); }
+        public void saveState(String json) {
+            Store.saveState(MainActivity.this, json); PetWidget.refresh(MainActivity.this);
+            // the walking strip only needs redrawing when sleeping/awake changes (e.g. the baby grew up)
+            if (Store.asleep(MainActivity.this) != Store.prefs(MainActivity.this).getBoolean("walk_asleep", false)) WalkWidget.refresh(MainActivity.this);
+        }
 
         @JavascriptInterface
         public void setSprites(String json) {

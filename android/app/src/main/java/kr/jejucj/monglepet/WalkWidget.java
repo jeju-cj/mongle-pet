@@ -21,6 +21,21 @@ import android.widget.RemoteViews;
 public class WalkWidget extends AppWidgetProvider {
     static final int W = 400, H = 110, STEPS = 10;
 
+    static final String WAKE = "kr.jejucj.monglepet.SLEEP_CHANGE";
+
+    @Override
+    public void onReceive(Context c, Intent i) {
+        if (WAKE.equals(i.getAction())) { refresh(c); PetWidget.refresh(c); return; }
+        super.onReceive(c, i);
+    }
+
+    /** 자는 시간이 시작되거나 끝날 때 위젯을 다시 그리도록 알람을 맞춘다. */
+    static void scheduleChange(Context c) {
+        android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 31, new Intent(c, WalkWidget.class).setAction(WAKE), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        try { am.set(android.app.AlarmManager.RTC, Store.nextSleepChange(), pi); } catch (Exception e) { }
+    }
+
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) { for (int id : ids) draw(c, m, id); }
 
@@ -37,7 +52,8 @@ public class WalkWidget extends AppWidgetProvider {
         boolean ok = n > 0;
         for (int i = 0; i < n; i++) { walk[i] = Store.sprite(c, "walk" + i); if (walk[i] == null) ok = false; }
         Bitmap sit = Store.sprite(c, "sit"), sleep = Store.sprite(c, "sleep"), idle = Store.sprite(c, "idle");
-        if (Store.night() && sleep != null) {
+        boolean asleep = Store.asleep(c);
+        if (asleep && sleep != null) {
             add(c, v, frame(sleep, 0.42f, false));
         } else if (!ok) {
             add(c, v, frame(idle, 0.42f, false));
@@ -51,6 +67,8 @@ public class WalkWidget extends AppWidgetProvider {
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         v.setOnClickPendingIntent(R.id.flip, PendingIntent.getActivity(c, 30, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         try { m.updateAppWidget(id, v); } catch (Exception e) { }
+        Store.prefs(c).edit().putBoolean("walk_asleep", asleep).apply();
+        scheduleChange(c);
     }
 
     private static void add(Context c, RemoteViews flip, Bitmap b) {

@@ -1,3 +1,4 @@
+import { stageOf } from './data.js';
 // Save data kept on the phone (localStorage), with a backup file for moving phones.
 const KEY = 'monglepet-save-v1';
 
@@ -73,7 +74,7 @@ export function save(s, now) {
 export function widgetState(s) {
   const p = s.pet;
   if (!p) return { none: true };
-  return { name: p.name, hunger: Math.round(p.needs.hunger), mood: Math.round(100 - p.hidden.stress), sleepy: Math.round(p.needs.sleepy), coins: s.coins, t: Date.now() };
+  return { name: p.name, baby: stageOf(p.week).id === 'newborn', hunger: Math.round(p.needs.hunger), mood: Math.round(100 - p.hidden.stress), sleepy: Math.round(p.needs.sleepy), coins: s.coins, t: Date.now() };
 }
 export function exportBackup(s) { return btoa(unescape(encodeURIComponent(JSON.stringify(s)))); }
 export function importBackup(txt) {

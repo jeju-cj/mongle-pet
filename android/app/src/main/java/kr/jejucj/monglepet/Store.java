@@ -84,6 +84,24 @@ final class Store {
             return mode == android.app.AppOpsManager.MODE_ALLOWED;
         } catch (Exception e) { return false; }
     }
+    /**
+     * 게임 속 아이가 지금 자고 있는지. 게임과 같은 규칙을 쓴다:
+     * 갓난아기 때는 거의 하루 종일 자고, 게임의 밤(저녁 7시 반~새벽 5시 반)에도 잔다.
+     */
+    static boolean asleep(Context c) {
+        if (state(c).optBoolean("baby", false)) return true;
+        java.util.Calendar k = java.util.Calendar.getInstance();
+        double h = k.get(java.util.Calendar.HOUR_OF_DAY) + k.get(java.util.Calendar.MINUTE) / 60.0;
+        return h >= 19.5 || h < 5.5;
+    }
+    /** 다음에 자거나 깨는 시각 (위젯을 그때 다시 그린다). */
+    static long nextSleepChange() {
+        java.util.Calendar k = java.util.Calendar.getInstance();
+        double h = k.get(java.util.Calendar.HOUR_OF_DAY) + k.get(java.util.Calendar.MINUTE) / 60.0;
+        double target = h < 5.5 ? 5.5 : h < 19.5 ? 19.5 : 24 + 5.5;
+        return System.currentTimeMillis() + (long) ((target - h) * 3.6e6) + 30_000;
+    }
+    /** 알림을 쉬는 밤 (22시~8시). */
     static boolean night() {
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         return h >= 22 || h < 8;

@@ -50,12 +50,12 @@ public class PetWidget extends AppWidgetProvider {
         } else {
             int hunger = Store.hungerNow(c), mood = s.optInt("mood", 70);
             boolean happy = System.currentTimeMillis() < Store.prefs(c).getLong("happy_until", 0);
-            String face = happy ? "happy" : Store.night() ? "sleep" : hunger < 35 ? "hungry" : "idle";
+            String face = happy ? "happy" : Store.asleep(c) ? "sleep" : hunger < 35 ? "hungry" : "idle";
             Bitmap b = Store.sprite(c, face);
             if (b == null) b = Store.sprite(c, "idle");
             if (b != null) v.setImageViewBitmap(R.id.pet, b);
             v.setTextViewText(R.id.name, s.optString("name", "몽글펫"));
-            String line = happy ? "기분 좋아요!" : Store.night() ? "쿨쿨 자는 중" : hunger < 35 ? "배고파요" : "배 " + hunger + " · 기분 " + mood;
+            String line = happy ? "기분 좋아요!" : Store.asleep(c) ? "쿨쿨 자는 중" : hunger < 35 ? "배고파요" : "배 " + hunger + " · 기분 " + mood;
             v.setTextViewText(R.id.status, line);
         }
         v.setOnClickPendingIntent(R.id.feed, action(c, FEED, 1));

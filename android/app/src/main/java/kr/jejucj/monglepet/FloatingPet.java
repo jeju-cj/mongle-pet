@@ -163,7 +163,7 @@ public class FloatingPet extends Service {
             if (view.getVisibility() != android.view.View.VISIBLE) view.setVisibility(android.view.View.VISIBLE);
             long now = System.currentTimeMillis();
             if (!dragging) {
-                if (Store.night()) { if (sleep != null) view.setImageBitmap(sleep); view.setScaleX(1); h.postDelayed(this, 2000); return; }
+                if (Store.asleep(FloatingPet.this)) { if (sleep != null) view.setImageBitmap(sleep); view.setScaleX(1); h.postDelayed(this, 2000); return; }
                 if (now > nextRest && restUntil < now) { restUntil = now + 3000 + (long) (Math.random() * 5000); nextRest = restUntil + 6000 + (long) (Math.random() * 10000); }
                 if (now < restUntil) {
                     Bitmap b = (restUntil - now) % 4000 < 2000 && sit != null ? sit : idle;
