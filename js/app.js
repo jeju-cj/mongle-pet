@@ -201,8 +201,22 @@ function careHtml() {
     ${t('walkbtn', '마당 나가기', G.yardOwned ? '' : '마당이 필요해요')}
   </div>
   <p class="label">오늘 미션</p>
-  <div class="chips">${G.day.missions.map(m => `<button class="${G.day.done.includes(m) ? 'on' : ''}">${esc(MISSIONS.find(x => x[0] === m)[1])}<small>${G.day.done.includes(m) ? '완료' : '+20'}</small></button>`).join('')}</div>
+  <div class="chips">${G.day.missions.map(m => `<button data-mission="${m}" class="${G.day.done.includes(m) ? 'on' : ''}">${esc(MISSIONS.find(x => x[0] === m)[1])}<small>${G.day.done.includes(m) ? '완료' : '+20 · 누르면 시작'}</small></button>`).join('')}</div>
   <p class="label">방 바닥의 똥·발자국·장난감은 톡 누르면 치워져요.</p>`;
+}
+// tapping a mission starts it, or shows how to do it in the game
+function startMission(m) {
+  if (G.day.done.includes(m)) { showTip('✓', '이 미션은 오늘 이미 끝냈어요', null, '', 3500); return; }
+  const tip = (i, t) => { closeSheet(); toggleQuest(false); showTip(i, t, null, '', 8000); };
+  const go = {
+    feed: () => doCare('feed'), water: () => doCare('water'), bath: () => doCare('bath'), brush: () => doCare('brush'),
+    play: () => doCare('ball'), train: () => doCare('train'),
+    pet: () => tip('☝', '아이 머리를 손가락으로 살살 왔다 갔다 문질러요. 하트가 계속 나오다 기분이 가득 차면 완료예요'),
+    photo: () => { closeSheet(); toggleQuest(false); W.takePhoto(); },
+    clean: () => tip('💩', G.marks.poop.length ? '방 바닥에 있는 똥을 톡 누르면 치워져요' : '지금은 치울 똥이 없어요. 똥이 생기면 톡 눌러 치워요'),
+    yard: () => { if (!G.yardOwned) { tip('🌳', '마당은 가게 > 부동산에서 열 수 있어요'); return; } closeSheet(); toggleQuest(false); W.goPlace('yard'); }
+  }[m];
+  if (go) go();
 }
 function doCare(id, el) {
   const p = G.pet, b = G.bag;
@@ -470,6 +484,7 @@ async function designActions(id) {
 }
 function bindSheet(body) {
   body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
+  body.querySelectorAll('[data-mission]').forEach(b => b.onclick = () => { W.buzz(6); startMission(b.dataset.mission); });
   body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { W.buzz(8); runSlotUI(b.dataset.act, b); });
   body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const r = W.addItem(b.dataset.add); if (r.need) noMoney(r.need, b); else { firstReward('deco'); persist(); renderSheet(); hud(); } });
   body.querySelectorAll('[data-wall]').forEach(b => b.onclick = () => { const r = W.buyTheme('wall', b.dataset.wall, WALLS.find(w => w.id === b.dataset.wall).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
@@ -688,7 +703,7 @@ function renderQuest() {
   if (q.tut.length) { html += `<h4>처음 해 보기 (${q.tutTotal - q.tutLeft}/${q.tutTotal})</h4>`; q.tut.forEach(x => { acts.push(x.go); html += row('★', x.t, x.h, '', '', acts.length - 1); }); }
   if (q.now.length) { html += '<h4>지금 하면 좋아요</h4>'; q.now.forEach(x => { acts.push(x.go); html += row('!', x.t, x.h, '', '', acts.length - 1); }); }
   html += '<h4>오늘 미션 (하나에 +20)</h4>';
-  q.miss.forEach(m => { acts.push(() => openSheet('care')); html += row(m.done ? '✓' : '·', m.name, m.done ? '완료' : '', m.done ? '' : '+20', m.done ? 'done' : '', acts.length - 1); });
+  q.miss.forEach(m => { acts.push(() => startMission(m.id)); html += row(m.done ? '✓' : '·', m.name, m.done ? '완료' : '', m.done ? '' : '+20', m.done ? 'done' : '', acts.length - 1); });
   html += `<button class="pill ghost" id="q-help" style="width:100%;margin-top:4px">어떻게 하는지 보기</button>`;
   const el = $('quest'); el.innerHTML = html;
   el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { W.buzz(6); acts[+b.dataset.q](); });
