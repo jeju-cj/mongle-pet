@@ -19,7 +19,7 @@ import android.widget.RemoteViews;
  * 그림을 미리 여러 장 만들어 두고 위젯이 차례로 넘겨 보여 준다.
  */
 public class WalkWidget extends AppWidgetProvider {
-    static final int W = 440, H = 120, STEPS = 8;
+    static final int W = 400, H = 110, STEPS = 10;
 
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) { for (int id : ids) draw(c, m, id); }
@@ -44,9 +44,9 @@ public class WalkWidget extends AppWidgetProvider {
         } else {
             // right, sit, left, sit
             for (int s = 0; s <= STEPS; s++) add(c, v, frame(walk[s % n], s / (float) STEPS, false));
-            for (int k = 0; k < 2; k++) add(c, v, frame(sit != null ? sit : idle, 1f, false));
+            for (int k = 0; k < 5; k++) add(c, v, frame(sit != null ? sit : idle, 1f, false));
             for (int s = STEPS; s >= 0; s--) add(c, v, frame(walk[s % n], s / (float) STEPS, true));
-            for (int k = 0; k < 2; k++) add(c, v, frame(sit != null ? sit : idle, 0f, true));
+            for (int k = 0; k < 5; k++) add(c, v, frame(sit != null ? sit : idle, 0f, true));
         }
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         v.setOnClickPendingIntent(R.id.flip, PendingIntent.getActivity(c, 30, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));

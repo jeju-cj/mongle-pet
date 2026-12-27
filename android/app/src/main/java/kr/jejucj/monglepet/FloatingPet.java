@@ -171,7 +171,7 @@ public class FloatingPet extends Service {
                 } else if (walk.length > 0) {
                     frame = (frame + 1) % walk.length;
                     view.setImageBitmap(walk[frame]);
-                    x += dir * size * 0.035f; // slow, steady steps
+                    x += dir * size * 0.022f; // slow, steady steps
                     if (x < 0) { x = 0; dir = 1; }
                     if (x > screenW - size) { x = screenW - size; dir = -1; }
                     if (Math.random() < 0.004) dir = -dir;
@@ -180,7 +180,7 @@ public class FloatingPet extends Service {
                     try { wm.updateViewLayout(view, lp); } catch (Exception e) { }
                 }
             }
-            h.postDelayed(this, 160);
+            h.postDelayed(this, 220);
         }
     };
 

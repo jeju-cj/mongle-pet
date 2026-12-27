@@ -55,12 +55,12 @@ export function petSprites(sp, breed, opts) {
     let box = null;
     for (let i = 0; i < 8; i++) {
       const ph = i / 8 * Math.PI * 2;
-      applyPose(P, 0, 0, ph, 1);
+      applyPose(P, 0, 0, ph, 0.85);
       P.root.rotation.y = Math.PI / 2 - 0.25;
-      P.head.rotation.set(0.05 + Math.sin(ph * 2) * 0.03, -0.25, Math.sin(ph) * 0.04);
+      P.head.rotation.set(0.05 + Math.sin(ph * 2) * 0.012, -0.25, Math.sin(ph) * 0.015);
       P.eyes.forEach((e, k) => { e.visible = true; P.lids[k].visible = false; });
       P.tongue.visible = !P.cat;
-      if (P.tailSegs) P.tailSegs.forEach((sg, k) => { sg.rotation.z = Math.sin(ph - k * 0.5) * 0.2; }); else P.tail.rotation.y = Math.sin(ph) * 0.35;
+      if (P.tailSegs) P.tailSegs.forEach((sg, k) => { sg.rotation.z = Math.sin(ph - k * 0.5) * 0.12; }); else P.tail.rotation.y = Math.sin(ph) * 0.2;
       box = frameTo(P, 0, box || undefined);
       out.walk.push(r.domElement.toDataURL('image/png'));
     }

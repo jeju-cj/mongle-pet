@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { LOOK, mat, ball, lerp } from './lib.js';
-import { BREEDS, buildPet, applyPose } from './model.js';
+import { BREEDS, buildPet, applyPose, strideLen } from './model.js';
 import { ROOM, WALLS, FLOORS, CATALOG, buildShell, buildYard, makeFurniture } from './room.js';
 import { stageOf, growthOf } from './data.js';
 
@@ -236,7 +236,7 @@ function faceTo(yaw, dt, k = 6) {
   let d = yaw - pet.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
   const step = d * Math.min(1, dt * k);
   pet.root.rotation.y += step;
-  if (Math.abs(d) > 0.35 && ai.mode !== 'walk' && ai.mode !== 'sleep') { ai.turn = 0.4; ai.walk += Math.abs(step) * 6; }
+  if (Math.abs(d) > 0.35 && ai.mode !== 'walk' && ai.mode !== 'sleep') { ai.turn = 0.4; ai.walk += Math.abs(step) * 3.5; }
 }
 function camYawForPet() {
   return Math.atan2(camera.position.x - pet.root.position.x, camera.position.z - pet.root.position.z);
@@ -745,14 +745,20 @@ function brain(dt) {
   if (ai.mode === 'busy') return;
   if (ai.mode === 'walk') {
     const p = pet.root.position, gx = ai.goal.x - p.x, gz = ai.goal.z - p.z, d = Math.hypot(gx, gz);
-    const spd = (pet.newborn ? 0 : 0.8 + 0.5 * pet.g) * (ai.speed || 1);
-    faceTo(Math.atan2(gx, gz), dt, 7);
-    if (d < 0.08) { const fn = ai.then; ai.mode = 'idle'; ai.t = 1; ai.then = null; if (fn) fn(); return; }
-    const step = Math.min(d, spd * dt);
+    const base = (pet.newborn ? 0 : 0.5 + 0.35 * pet.g) * (ai.speed || 1);
+    const want = Math.atan2(gx, gz);
+    let err = want - pet.root.rotation.y; err = Math.atan2(Math.sin(err), Math.cos(err));
+    faceTo(want, dt, ai.speed > 1.5 ? 6 : 4);
+    if (d < 0.06) { const fn = ai.then; ai.mode = 'idle'; ai.t = 1; ai.then = null; ai.v = 0; if (fn) fn(); return; }
+    // ease in and out: slow down to turn, and to arrive
+    const target = base * Math.max(0.12, Math.cos(Math.min(Math.PI / 2, Math.abs(err)))) * Math.min(1, 0.3 + d / 0.5);
+    ai.v = (ai.v || 0) + (target - (ai.v || 0)) * Math.min(1, dt * (target > (ai.v || 0) ? 3 : 6));
+    ai.gait = Math.max(0, Math.min(1, (ai.v - 0.9) / 1.2));
+    const step = Math.min(d, ai.v * dt);
     const nx = p.x + gx / d * step, nz = p.z + gz / d * step;
     if (!blocked(nx, nz, 0.15) || blocked(p.x, p.z, 0.15)) { p.x = nx; p.z = nz; }
     else { const s = freeSpot(); ai.goal = s; }
-    ai.walk += step / (0.32 * pet.scale + 0.12) * Math.PI; return;
+    ai.walk += step / strideLen(pet, ai.gait) * Math.PI * 2; return;
   }
   if (ai.mode === 'trick') {
     ai.tt += dt; ai.t -= dt;
@@ -777,8 +783,10 @@ function animatePet(dt, t, m) {
   const sitGoal = ai.mode === 'sit' ? 1 : 0, lieGoal = sleeping ? 1 : 0;
   ai.sit += (sitGoal - ai.sit) * Math.min(1, dt * 5); ai.lie += (lieGoal - ai.lie) * Math.min(1, dt * 4);
   ai.turn = Math.max(0, (ai.turn || 0) - dt);
-  ai.walkAmp += ((walking ? 1 : ai.turn > 0 ? 0.45 : 0) - ai.walkAmp) * Math.min(1, dt * 8);
-  applyPose(P, ai.sit, ai.lie, ai.walk, ai.walkAmp);
+  const moving = walking ? Math.min(1, (ai.v || 0) / 0.25) : ai.turn > 0 ? 0.45 : 0;
+  ai.walkAmp += (moving - ai.walkAmp) * Math.min(1, dt * 6);
+  if (!walking) ai.gait = Math.max(0, (ai.gait || 0) - dt * 2);
+  applyPose(P, ai.sit, ai.lie, ai.walk, ai.walkAmp, ai.gait || 0);
   const tk = ai.mode === 'trick' ? ai.trick : null;
   for (const k of ['belly', 'bow', 'stretch', 'scratch', 'sniff', 'yawn', 'groom', 'sploot', 'sulk', 'paw', 'down']) { const g = 'k_' + k; ai[g] = (ai[g] || 0) + ((tk === k ? 1 : 0) - (ai[g] || 0)) * Math.min(1, dt * (k === 'belly' ? 4 : 6)); }
   const D = P.dims;
@@ -835,7 +843,7 @@ function animatePet(dt, t, m) {
   if (callT > 0) { hx = -0.1; hz = Math.sin(t * 10) * 0.12 * (callT / 1.4); }
   if (happyT > 0) hz = Math.sin(t * 3) * 0.18;
   if (sleeping) { hy = 0.2; hx = 0.35; hz = 0.35 + Math.sin(t * 1.3) * 0.04; }
-  if (walking) { hx = 0.08 + Math.sin(ai.walk * 2) * 0.03; hy = Math.sin(ai.walk) * 0.06; hz = Math.sin(ai.walk) * 0.04; }
+  if (walking) { const gw = ai.walkAmp; hx = 0.06 + Math.sin(ai.walk * 2) * 0.015 * gw; hy = Math.sin(ai.walk) * 0.03 * gw; hz = Math.sin(ai.walk) * 0.02 * gw; }
   if (tk === 'belly') { hz = -1.2 + Math.sin(t * 3) * 0.12; hx = 0; hy = 0.2; }
   if (tk === 'sniff') { hx = 0.75 + Math.sin(t * 14) * 0.04; hy = Math.sin(t * 2.5) * 0.4; }
   if (tk === 'yawn') { hx = -0.45 * Math.sin(Math.min(1, ai.tt / 1.6) * Math.PI); }

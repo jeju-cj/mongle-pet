@@ -1,5 +1,5 @@
 // 몽글펫 offline cache: app files are cached on first visit so the game opens without internet.
-const V = 'monglepet-0.6.4';
+const V = 'monglepet-0.7.0';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/world.js', 'js/model.js', 'js/room.js', 'js/lib.js', 'js/data.js', 'js/save.js', 'js/sim.js', 'js/sprites.js', 'js/sns.js', 'js/design.js',
   'js/vendor/three.module.min.js', 'js/vendor/RoomEnvironment.js'];

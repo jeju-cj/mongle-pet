@@ -320,30 +320,50 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
 }
 
 // pose: sit (0..1), lie (0..1); walk phase drives legs
-export function applyPose(P, sit, lie, walk, walkAmp) {
+// leg phase offsets (fraction of a stride). legs: 0 right-front, 1 left-front, 2 right-hind, 3 left-hind
+const WALK_OFF = [0.75, 0.25, 0.5, 0];   // four-beat walk: LH → LF → RH → RF, like a real dog or cat
+const TROT_OFF = [0.5, 0, 0, 0.5];       // diagonal pairs together when running
+const STANCE = 0.62;                     // share of the stride a paw stays on the floor
+export const GAIT = { walkAmp: 0.42, runAmp: 0.72 };
+// distance the body travels in one full stride, so paws don't slide on the floor
+export function strideLen(P, gait = 0) {
+  const amp = GAIT.walkAmp + (GAIT.runAmp - GAIT.walkAmp) * gait;
+  const leg = (P.dims.legLen + 0.1) * (P.scale || 1);
+  return Math.max(0.05, 2 * leg * Math.sin(amp) / (STANCE - 0.12 * gait));
+}
+const smooth = u => u * u * (3 - 2 * u);
+export function applyPose(P, sit, lie, walk, walkAmp, gait = 0) {
   const { bodyLen, legLen } = P.dims;
   const nb = P.newborn ? 1 : 0;
   const L = Math.max(lie, nb);
   const w = walkAmp * (1 - L) * (1 - sit);
-  // gait: diagonal pairs (front-left + back-right) move together, body bobs twice per stride and rolls a little
-  P.body.rotation.x = -0.42 * sit * (1 - L) + Math.sin(walk * 2) * 0.025 * w;
-  P.body.rotation.z = Math.sin(walk) * 0.045 * w;
-  P.body.position.y = -(legLen * 0.6 + 0.02) * sit * (1 - L) - (legLen - 0.02) * L + Math.abs(Math.sin(walk)) * 0.035 * w;
+  const amp = GAIT.walkAmp + (GAIT.runAmp - GAIT.walkAmp) * gait;
+  const stance = STANCE - 0.12 * gait;
+  const cyc = walk / (Math.PI * 2);
+  // body: a gentle double dip per stride when walking, a springy bounce when running
+  const bob = gait > 0.5 ? Math.abs(Math.sin(walk)) * (0.02 + 0.03 * gait) : (1 - Math.cos(walk * 2)) * 0.008;
+  P.body.rotation.x = -0.42 * sit * (1 - L) + Math.sin(walk * 2) * (0.012 + 0.03 * gait) * w;
+  P.body.rotation.z = Math.sin(walk) * (0.03 - 0.015 * gait) * w;
+  P.body.position.y = -(legLen * 0.6 + 0.02) * sit * (1 - L) - (legLen - 0.02) * L + bob * w;
   P.body.position.z = -bodyLen * 0.18 * sit * (1 - L);
   P.legs.forEach((l, i) => {
     const front = l.userData.front;
-    const ph = walk + (i === 0 || i === 3 ? 0 : Math.PI) + (front ? 0 : 0.35);
-    let rx = Math.sin(ph) * 0.6 * w;
-    // swinging leg lifts its paw off the floor
-    l.position.y = l.userData.baseY + Math.max(0, Math.cos(ph)) * 0.06 * w;
+    const off = WALK_OFF[i] + (TROT_OFF[i] - WALK_OFF[i]) * gait;
+    let u = (cyc + off) % 1; if (u < 0) u += 1;
+    let rx, lift = 0;
+    if (u < stance) rx = -amp + 2 * amp * (u / stance); // paw planted: body passes over it
+    else { const v = (u - stance) / (1 - stance); rx = amp - 2 * amp * smooth(v); lift = Math.sin(v * Math.PI); } // swing forward, paw lifted
+    rx *= w;
+    l.position.y = l.userData.baseY + lift * (0.05 + 0.04 * gait) * w;
+    rx += (front ? -0.1 : 0.1) * lift * w; // bend through the swing so it reads like a knee
     rx += front ? 0.42 * sit : -1.0 * sit;
     rx = lerp(rx, front ? -1.35 : 1.25, L);
     l.rotation.x = rx;
     l.scale.y = lerp(1, 0.75, L);
   });
-  // head counter-bobs against the body so the face stays steady, like a real dog or cat
+  // head stays steady against the body bob, with a small nod as the front paws land
   if (P.head.userData.baseY === undefined) P.head.userData.baseY = P.head.position.y;
-  P.head.position.y = P.head.userData.baseY - Math.abs(Math.sin(walk)) * 0.025 * w;
+  P.head.position.y = P.head.userData.baseY - bob * 0.6 * w;
 }
 
 // ---------- clothes & accessories ----------
