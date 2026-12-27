@@ -209,6 +209,8 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
   const tongue = ball(0xff7f96, headR * 0.08, headR * 0.035, headR * 0.1, { gloss: true });
   tongue.position.set(0, mouthY - headR * 0.06, mouthZ - headR * 0.02); tongue.rotation.x = 0.5;
   tongue.visible = false; tongue.userData.noOutline = true; head.add(tongue); P.tongue = tongue;
+  P.mouthLocal = new THREE.Vector3(0, mouthY - headR * 0.08, mouthZ + headR * 0.04); // tip of the muzzle, for eating and drinking
+  tongue.userData.base = tongue.position.clone();
 
   // eyes: sclera-less big eyes with iris ring + pupil + two sparkles
   P.eyes = []; P.lids = [];

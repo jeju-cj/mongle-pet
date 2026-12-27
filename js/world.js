@@ -441,29 +441,112 @@ function throwBall() {
   act = { kind: 'ball', t: 0, from, to: s, home: { x: from.x, z: from.z } };
   ai.mode = 'busy'; sfx.pop(); buzz(8);
 }
+// ---------- eating and drinking, done like a real pet ----------
+// the bowl stays where it lands; the pet lowers its front, reaches the bowl with its muzzle (we nudge the body so the
+// nose really goes in), takes bites only with its nose in the food, sometimes lifts its head to chew, then licks its lips.
+// drinking: muzzle at the water, tongue lapping fast, ripples, the level drops only while it laps.
+const _mz = new THREE.Vector3();
+function feedStep(dt, kind) {
+  const P = pet, a = act;
+  if (a.bx === undefined) {
+    const fp = frontOf(0.55 * P.scale + 0.3); a.bx = fp.x; a.bz = fp.z;
+    const fit = P.feedFit || {}; // how far it had to reach last time, so the next meal goes straight in
+    a.phase = 'drop'; a.dip = 0; a.extra = fit.extra || 0; a.lower = fit.lower || 0; a.neck = fit.neck || 0; a.bites = 0; a.lap = 0; a.next = 0.35; a.chewT = 0;
+    a.food = a.food || (kind === 'water' ? 'water' : 'feed');
+  }
+  const surf = kind === 'water' ? 0.1 : 0.09; // height of food / water surface
+  const S = Math.max(0.75, P.scale);
+  if (a.phase === 'drop') {
+    const k = Math.min(1, a.t / 0.45);
+    prop.position.set(a.bx, (1 - k) * (1 - k) * 1.2, a.bz);
+    faceTo(Math.atan2(a.bx - P.root.position.x, a.bz - P.root.position.z), dt, 6);
+    if (k >= 1) { a.phase = 'sniff'; a.t0 = a.t; sfx.place(); buzz(6); }
+    return 0;
+  }
+  faceTo(Math.atan2(a.bx - P.root.position.x, a.bz - P.root.position.z), dt, 4);
+  const since = a.t - a.t0;
+  if (a.phase === 'sniff') { a.dipGoal = 0.55; if (since > 0.5) { a.phase = 'in'; a.t0 = a.t; } }
+  else if (a.phase === 'in') {
+    a.dipGoal = 1;
+    if (a.near) {
+      if (kind === 'eat') {
+        a.next -= dt;
+        if (a.next <= 0) { // one bite: two pieces of kibble go
+          a.next = 0.42 + Math.random() * 0.2; a.chewT = 0.35;
+          for (let i = 0; i < 2; i++) { const k = prop.userData.kibble.find(x => x.visible); if (k) k.visible = false; }
+          a.bites++; sfx.chomp(); buzz(5);
+          burst(prop.position.clone().add(new THREE.Vector3(0, 0.12 * S, 0)), crumbTex, 2, 0.35, 0.05);
+          if (!prop.userData.kibble.some(x => x.visible)) { a.phase = 'lick'; a.t0 = a.t; }
+          else if (a.bites % 3 === 0 && Math.random() < 0.45) { a.phase = 'chew'; a.t0 = a.t; }
+        }
+      } else {
+        a.lap += dt;
+        const w = prop.userData.water; w.scale.setScalar(Math.max(0.35, 1 - a.lap / 4.5));
+        w.position.y = 0.1 - Math.min(0.05, a.lap / 4.5 * 0.05);
+        if (Math.floor(a.lap * 5) !== a.last) { a.last = Math.floor(a.lap * 5); tone(1100 + Math.random() * 300, 650, 0.035, 'sine', 0.045); if (Math.random() < 0.3) burst(prop.position.clone().add(new THREE.Vector3(0, 0.14 * S, 0)), dropTex, 1, 0.3, 0.04); }
+        if (a.lap > 3.2) { a.phase = 'lick'; a.t0 = a.t; }
+        else if (a.lap > 1.6 && !a.paused) { a.paused = true; a.phase = 'chew'; a.t0 = a.t; } // lift the head once, look around
+      }
+    }
+  }
+  else if (a.phase === 'chew') { a.dipGoal = 0.2; a.chewT = 0.4; if (since > (kind === 'water' ? 0.7 : 0.9)) { a.phase = 'in'; a.t0 = a.t; } }
+  else if (a.phase === 'lick') {
+    a.dipGoal = 0;
+    if (!a.done) { P.feedFit = { extra: a.extra, lower: a.lower, neck: a.neck }; a.done = true; happyT = 1.4; addMood(kind === 'water' ? 0.06 : 0.12); H0.onCare?.(a.food); sfx.happy(); say(kind === 'water' ? '시원해!' : P.cat ? '냠냠 다 먹었다냥' : '냠냠 다 먹었어!'); if (kind === 'eat') burst(P.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), heartTex, 6, 1, 0.22); }
+    if (since > 1.1) {
+      const out = Math.min(1, (since - 1.1) / 0.5);
+      prop.position.y = out * 1.5; prop.scale.setScalar(Math.max(0.01, 1 - out) * S);
+      if (out >= 1) { clearProp(); act = null; ai.mode = 'idle'; ai.t = 1.5; P.tongue.visible = false; if (P.head.userData.base) P.head.position.copy(P.head.userData.base); return 0; }
+    }
+  }
+  a.dip += ((a.dipGoal ?? 0) - a.dip) * Math.min(1, dt * 6);
+  a.chewT = Math.max(0, a.chewT - dt);
+  return 0;
+}
+// applied after the normal pose each frame: lower the front, counter the legs so paws stay planted, aim the muzzle at the bowl
+function feedPose(dt, t) {
+  const P = pet, a = act; if (!a || a.dip === undefined || !P.mouthLocal) return;
+  const d = a.dip, kind = a.kind, S = Math.max(0.75, P.scale);
+  // front end down: body pitches, front legs fold a little (elbows), back legs stay straight
+  const reach = 0.3 + 0.18 * Math.max(0, a.lower || 0);
+  P.body.rotation.x += reach * d;
+  P.body.position.y -= (0.05 + 0.06 * (a.lower || 0)) * d * P.scale;
+  P.legs.forEach((l, i) => { l.rotation.x -= reach * d * (i < 2 ? 1.15 : 0.9); });
+  // neck stretches down and forward toward the bowl (the chibi neck is hidden in fur)
+  if (!P.head.userData.base) P.head.userData.base = P.head.position.clone();
+  const hb = P.head.userData.base, nk = (a.neck || 0) * d;
+  P.head.position.set(hb.x, hb.y - 0.3 * nk, hb.z + 0.12 * nk);
+  const chew = a.chewT > 0 ? Math.sin(t * 22) * 0.05 : 0;
+  const lapping = kind === 'water' && a.phase === 'in' && a.near;
+  const bob = lapping ? Math.sin(t * 26) * 0.035 : 0;
+  P.head.rotation.x = 0.95 * d + a.extra * d + chew + bob;
+  P.head.rotation.y *= (1 - d); P.head.rotation.z *= (1 - d);
+  // tongue: laps water, licks lips at the end
+  if (P.tongue) {
+    const lick = a.phase === 'lick' && (t * 3) % 1 < 0.5;
+    P.tongue.visible = lapping || lick;
+    if (P.tongue.visible) { const k = lapping ? 0.5 + 0.5 * Math.sin(t * 26) : 0.6; P.tongue.position.copy(P.tongue.userData.base); P.tongue.position.z += P.dims.headR * 0.12 * k; P.tongue.position.y -= P.dims.headR * 0.05 * k; P.tongue.rotation.x = lapping ? 1.2 : 0.2; }
+  }
+  // aim: where is the muzzle now, and where is the food?
+  P.root.updateMatrixWorld(true);
+  P.head.localToWorld(_mz.copy(P.mouthLocal));
+  const tx = a.bx, tz = a.bz, ty = (kind === 'water' ? 0.1 : 0.09) * S;
+  if (d > 0.5 && (a.phase === 'in' || a.phase === 'sniff')) {
+    const k = Math.min(1, dt * 5);
+    P.root.position.x += (tx - _mz.x) * k; P.root.position.z += (tz - _mz.z) * k; // step closer or back
+    if (a.phase === 'in') { // reach down until the nose is in: head first, then crouch the front
+      a.extra = Math.max(-0.3, Math.min(0.75, a.extra + (_mz.y - ty) * dt * 16));
+      if (a.extra >= 0.6) a.lower = Math.min(1, (a.lower || 0) + (_mz.y - ty) * dt * 12);
+      if ((a.lower || 0) >= 0.8) a.neck = Math.max(0, Math.min(1, (a.neck || 0) + (_mz.y - ty) * dt * 14));
+    }
+  }
+  a.near = Math.hypot(tx - _mz.x, tz - _mz.z) < 0.1 * S && _mz.y - ty < 0.06 * S; // nose is down in the food
+}
 function updateAct(dt) {
   act.t += dt;
   if (['water', 'snack', 'bath', 'brush'].includes(act.kind)) { act.t -= 0; return updateCare(dt); }
   const P = pet, root = P.root;
-  if (act.kind === 'eat') {
-    const fp = frontOf(0.62 * P.scale + 0.25);
-    prop.position.set(fp.x, act.t < 0.4 ? lerp(1.2, 0, act.t / 0.4) : 0, fp.z);
-    if (act.t < 0.6) return 0;
-    const c = (act.t - 0.6) * 3.2;
-    if (Math.floor(c) > act.eaten && act.eaten < 7) {
-      for (let i = 0; i < 2; i++) { const k = prop.userData.kibble[act.eaten * 2 + i]; if (k) k.visible = false; }
-      act.eaten++; sfx.chomp(); buzz(5);
-      burst(prop.position.clone().add(new THREE.Vector3(0, 0.15, 0)), crumbTex, 2, 0.4, 0.06);
-    }
-    if (act.eaten >= 7) {
-      if (!act.done) { act.done = act.t; happyT = 1.4; addMood(0.12); H0.onCare?.(act.food || 'feed'); sfx.happy(); say(P.cat ? '냠냠 다 먹었다냥' : '냠냠 다 먹었어!'); burst(P.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), heartTex, 6, 1, 0.22); }
-      const out = (act.t - act.done) / 0.6;
-      prop.position.y = out * 1.5; prop.scale.setScalar(Math.max(0.01, 1 - out) * Math.max(0.75, P.scale));
-      if (out >= 1) { clearProp(); act = null; ai.mode = 'idle'; ai.t = 1.5; }
-      return Math.max(0, 1 - out * 2);
-    }
-    return 0.75 + Math.sin(c * Math.PI * 2) * 0.25;
-  }
+  if (act.kind === 'eat') return feedStep(dt, 'eat');
   if (act.kind === 'bottle') {
     const hp = P.head.getWorldPosition(new THREE.Vector3());
     const fp = frontOf(0.35);
@@ -861,10 +944,11 @@ function animatePet(dt, t, m) {
   P.head.rotation.x += (hx - P.head.rotation.x) * Math.min(1, dt * 8);
   P.head.rotation.y += (hy - P.head.rotation.y) * Math.min(1, dt * 8);
   P.head.rotation.z += (hz - P.head.rotation.z) * Math.min(1, dt * 6);
+  if (act && (act.kind === 'eat' || act.kind === 'water')) feedPose(dt, t);
 
   // eyes & tongue
   blinkT -= dt;
-  const happy = happyT > 0 || (act && act.kind === 'eat' && eat > 0.5) || tk === 'belly' || tk === 'scratch' || (tk === 'yawn' && ai.tt > 0.4 && ai.tt < 1.4);
+  const happy = happyT > 0 || (act && act.kind === 'eat' && act.chewT > 0) || tk === 'belly' || tk === 'scratch' || (tk === 'yawn' && ai.tt > 0.4 && ai.tt < 1.4);
   const closed = sleeping || happy || blinkT < 0.12;
   if (blinkT < 0) blinkT = 2 + Math.random() * 3;
   P.eyes.forEach((e, i) => { e.visible = !closed; const lid = P.lids[i]; lid.visible = closed; lid.rotation.z = sleeping ? Math.PI : 0; });
@@ -913,6 +997,7 @@ export function initWorld(state) {
 export function refreshRoom() { RM = G.room; scene.remove(shell); shell = place === 'room' ? buildShell(RM) : buildYard(RM); scene.add(shell); rebuildFurniture(); syncMarks(); }
 export function getPlace() { return place; }
 export function isBusy() { return !!act; }
+export function _act() { return act; }
 export { say, takePhoto, throwBall, callName, trick, zoomies, audio, sfx, buzz };
 
 // ---------- feeding variants, water, snack, medicine ----------
@@ -981,14 +1066,7 @@ function rubAt(point) {
 }
 function updateCare(dt) {
   const P = pet;
-  if (act.kind === 'water') {
-    const fp = frontOf(0.62 * P.scale + 0.25);
-    prop.position.set(fp.x, act.t < 0.4 ? lerp(1.2, 0, act.t / 0.4) : 0, fp.z);
-    if (act.t > 0.6 && act.t < 3) { if (Math.floor(act.t * 6) !== act.last) { act.last = Math.floor(act.t * 6); tone(1200, 700, 0.04, 'sine', 0.05); } prop.userData.water.scale.setScalar(Math.max(0.3, 1 - (act.t - 0.6) / 3)); }
-    if (act.t > 3 && !act.done) { act.done = true; addMood(0.06); H0.onCare?.('water'); say('시원해!'); }
-    if (act.t > 3.6) { clearProp(); act = null; ai.mode = 'idle'; ai.t = 1.5; }
-    return act ? (act.t > 0.6 && act.t < 3 ? 0.85 + Math.sin(act.t * 30) * 0.08 : 0) : 0;
-  }
+  if (act.kind === 'water') return feedStep(dt, 'water');
   if (act.kind === 'snack') {
     const hp = P.head.localToWorld(new THREE.Vector3(0, -P.dims.headR * 0.3, P.dims.headR * 1.4));
     const k = Math.min(1, act.t / 0.8);
