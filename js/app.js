@@ -587,7 +587,7 @@ async function openPhoto(url) {
       <div class="choices"><button class="pill" id="ph-save">${native ? '갤러리에 저장' : '사진 저장'}</button><button class="pill mint" id="ph-share">공유하기</button>${G.sns?.on ? '<button class="pill" id="ph-sns">펫스타그램에 올리기</button>' : ''}<button class="pill ghost" id="ph-close">닫기</button></div>`;
     $('modal').hidden = false;
     $('modal-card').querySelectorAll('[data-frame]').forEach(b => b.onclick = async () => { frame = b.dataset.frame; out = await draw(); render(); });
-    $('ph-save').onclick = () => savePhoto(out);
+    $('ph-save').onclick = e => savePhoto(out, e.currentTarget || $('ph-save'));
     $('ph-share').onclick = () => sharePhoto(out);
     const ps = $('ph-sns'); if (ps) ps.onclick = async () => { $('modal').hidden = true; await snsPostFlow(null, await thumb(out)); };
     $('ph-close').onclick = () => { $('modal').hidden = true; };
@@ -604,10 +604,26 @@ async function addAlbum(url, cap) {
   if (url.length > 60000) url = await thumb(url);
   G.album.push({ url, cap, t: Date.now() }); if (G.album.length > 40) G.album.shift(); persist();
 }
-function savePhoto(dataUrl) {
+// save with a visible 'saving…' then 'saved' state on the button and a check badge over the photo
+function savePhoto(dataUrl, btn) {
   const name = `monglepet_${Date.now()}.jpg`;
-  if (native?.saveImage) { const ok = native.saveImage(dataUrl.split(',')[1], name); toast(ok ? '갤러리에 저장했어요' : '저장하지 못했어요'); return; }
-  const a = document.createElement('a'); a.href = dataUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('사진을 내려받았어요');
+  if (btn) { if (btn.classList.contains('busy')) return; btn.classList.remove('ok', 'fail'); btn.classList.add('busy'); btn.disabled = true; btn.innerHTML = '<i class="spin"></i>저장 중…'; }
+  const finish = ok => {
+    W.buzz(ok ? [12, 40, 20] : [30, 40, 30]);
+    if (btn) { btn.classList.remove('busy'); btn.classList.add(ok ? 'ok' : 'fail'); btn.innerHTML = ok ? '✓ 저장 완료' : '다시 저장하기'; btn.disabled = !!ok; }
+    const fig = document.querySelector('.polaroid');
+    if (fig && ok) { const b = document.createElement('div'); b.className = 'savedbadge'; b.innerHTML = '<b>✓</b><span>갤러리에 저장했어요</span>'; fig.appendChild(b); setTimeout(() => b.remove(), 1800); }
+    if (!ok) toast('저장하지 못했어요. 다시 눌러 주세요');
+  };
+  // let the 'saving' state paint before the (blocking) native call
+  setTimeout(() => {
+    let ok = false;
+    try {
+      if (native?.saveImage) ok = !!native.saveImage(dataUrl.split(',')[1], name);
+      else { const a = document.createElement('a'); a.href = dataUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove(); ok = true; }
+    } catch (e) { ok = false; }
+    setTimeout(() => finish(ok), 350);
+  }, 60);
 }
 async function sharePhoto(dataUrl) {
   if (native?.shareImage) { native.shareImage(dataUrl.split(',')[1]); return; }

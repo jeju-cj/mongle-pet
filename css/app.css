@@ -212,3 +212,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-o
 .dz-pal button{aspect-ratio:1;border-radius:10px;border:3px solid #fff;box-shadow:0 0 0 1px var(--line);background:repeating-conic-gradient(#efe6df 0 25%,#fff 0 50%) 0 0/10px 10px;font-size:16px;color:var(--soft)}
 .dz-pal button.on{box-shadow:0 0 0 3px var(--acc)}
 .dz-foot{display:flex;gap:8px;justify-content:flex-end;margin-top:auto}
+
+.pill.busy{opacity:.85}
+.pill.ok{background:var(--mint);box-shadow:0 4px 0 #1f7a6e}
+.pill.fail{background:#c9483d}
+.spin{display:inline-block;width:14px;height:14px;margin-right:7px;vertical-align:-2px;border:2px solid #fff8;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.polaroid{position:relative}
+.savedbadge{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;background:#ffffffb3;border-radius:inherit;animation:pop .35s cubic-bezier(.3,1.6,.5,1)}
+.savedbadge b{width:64px;height:64px;border-radius:50%;background:var(--mint);color:#fff;display:grid;place-items:center;font-size:34px;font-weight:400;box-shadow:0 6px 18px #0003}
+.savedbadge span{font-size:16px;color:var(--ink)}
