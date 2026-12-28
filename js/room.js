@@ -80,16 +80,99 @@ export const CATALOG = [
   { id: 'shelf', name: '책장', r: 0.6, price: 600 },
   { id: 'house', name: '강아지 집', r: 0.75, price: 800 },
   { id: 'tower', name: '캣타워', r: 0.55, price: 900 },
-  { id: 'sofa', name: '미니 소파', r: 0.85, price: 1200 }
+  { id: 'sofa', name: '미니 소파', r: 0.85, price: 1200 },
+  // pet supplies: each one changes how the pet lives (see GEAR_FX in sim.js and the walk brain in world.js)
+  { id: 'pad', name: '배변패드', r: 0.42, walk: true, flat: true, price: 150, gear: true, note: '똥을 패드 위에만 싸요. 치우기 쉬워요' },
+  { id: 'litter', name: '고양이 화장실', r: 0.45, walk: true, price: 300, gear: true, cat: true, note: '모래에만 볼일을 봐요. 냄새가 덜 나서 덜 꼬질해져요' },
+  { id: 'fountain', name: '자동 급수기', r: 0.3, price: 400, gear: true, note: '물을 알아서 채워 줘요. 목마름이 반 밑으로 안 떨어져요' },
+  { id: 'feeder', name: '자동 배식기', r: 0.3, price: 500, gear: true, note: '아침·점심·저녁에 밥을 조금씩 줘요. 배고픔이 많이 안 떨어져요' },
+  { id: 'nosemat', name: '노즈워크 매트', r: 0.45, walk: true, flat: true, price: 250, gear: true, note: '혼자 냄새 놀이를 해요. 덜 심심하고 스트레스가 빨리 풀려요' },
+  { id: 'rope', name: '터그 로프', r: 0.25, walk: true, flat: true, price: 120, gear: true, note: '혼자서도 물고 놀아요. 심심함이 천천히 줄어요' },
+  { id: 'scratcher', name: '스크래처', r: 0.3, price: 200, gear: true, cat: true, note: '발톱을 긁으며 놀아요. 심심함과 스트레스가 줄어요' },
+  { id: 'heatmat', name: '온열 매트', r: 0.5, walk: true, flat: true, spot: 'sleep', price: 450, gear: true, note: '여기서 자요. 몽글이 1.3배 빨리 차요' },
+  { id: 'purifier', name: '공기청정기', r: 0.25, price: 600, gear: true, note: '털과 먼지를 잡아요. 덜 꼬질해지고 털이 천천히 자라요' },
+  { id: 'carrier', name: '이동장', r: 0.4, price: 350, gear: true, note: '나들이가 편해요. 활동 몽글 −5, 스트레스도 덜 받아요' }
 ];
 
 function build(id, item) {
+  const g = buildRaw(id, item);
+  g.traverse(o => { if (o.isMesh && !o.userData.noOutline && o.castShadow !== false) o.receiveShadow = true; });
+  if (LOOK.id === 'C') addOutlines(g, 1.04);
+  return g;
+}
+function buildRaw(id, item) {
   const g = new THREE.Group();
   if (id === 'drug') { // a square rug that shows one of the player's pixel designs
     const t = item && item.design ? designTex(item.design, [1, 1], '#fff6ee') : null;
     const m = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.03, 1.5), mat(0xffffff, { map: t, flat: true, rough: 0.95 }));
     m.position.y = 0.016; m.receiveShadow = true; g.add(m);
     const edge = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.02, 1.56), mat(0xf1dccd, { flat: true })); edge.position.y = 0.01; g.add(edge);
+    return g;
+  }
+  if (id === 'pad') {
+    const p = rbox(0.7, 0.02, 0.6, 0.01, 0xffffff); p.position.y = 0.012; p.receiveShadow = true; g.add(p);
+    const inner = rbox(0.58, 0.012, 0.48, 0.01, 0xcfe9ff); inner.position.y = 0.026; noOutline(inner); g.add(inner);
+    for (let i = 0; i < 5; i++) { const d = rbox(0.05, 0.004, 0.05, 0.002, 0x9fd0ff); d.position.set(-0.22 + i * 0.11, 0.034, 0.12 * (i % 2 ? 1 : -1)); noOutline(d); g.add(d); }
+    return g;
+  }
+  if (id === 'litter') {
+    const base = rbox(0.8, 0.22, 0.62, 0.06, 0x9ad0c2); base.position.y = 0.11; g.add(base);
+    const sand = rbox(0.68, 0.04, 0.5, 0.02, 0xf1dfb6); sand.position.y = 0.21; noOutline(sand); g.add(sand);
+    const scoop = rbox(0.06, 0.02, 0.24, 0.01, 0xff9f7a); scoop.position.set(0.47, 0.02, 0.12); scoop.rotation.y = 0.4; g.add(scoop);
+    return g;
+  }
+  if (id === 'fountain') {
+    const b = mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.16, 32), 0xffffff); b.position.y = 0.08; g.add(b);
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.02, 32), mat(0x8fd3ff, { gloss: true })); w.position.y = 0.16; noOutline(w); g.add(w);
+    const tower = mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.18, 20), 0x9fd8ff); tower.position.y = 0.25; g.add(tower);
+    const spout = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 10), mat(0xbfe8ff, { gloss: true })); spout.position.y = 0.35; spout.userData.spout = true; noOutline(spout); g.add(spout);
+    g.userData.anim = 'fountain';
+    return g;
+  }
+  if (id === 'feeder') {
+    const hop = rbox(0.34, 0.42, 0.3, 0.06, 0xffd08a); hop.position.y = 0.33; g.add(hop);
+    const win = rbox(0.2, 0.18, 0.02, 0.02, 0xfff3d6); win.position.set(0, 0.38, 0.152); noOutline(win); g.add(win);
+    const kib = rbox(0.16, 0.08, 0.02, 0.02, 0xb5743e); kib.position.set(0, 0.32, 0.158); noOutline(kib); g.add(kib);
+    const tray = rbox(0.38, 0.1, 0.24, 0.04, 0xffb36b); tray.position.set(0, 0.05, 0.2); g.add(tray);
+    const light = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 8), mat(0x7ad3a8)); light.position.set(0.11, 0.52, 0.152); noOutline(light); g.add(light);
+    return g;
+  }
+  if (id === 'nosemat') {
+    const m = rbox(0.85, 0.04, 0.6, 0.02, 0x9fd88f); m.position.y = 0.02; m.receiveShadow = true; g.add(m);
+    const cols = [0xffd34d, 0xff9fb0, 0x8fb8ff, 0xffffff, 0x7ad3a8];
+    for (let i = 0; i < 26; i++) { const t = ball(cols[i % 5], 0.045, 0.05, 0.045, { lo: true }); t.position.set(-0.36 + (i % 7) * 0.12, 0.06, -0.24 + Math.floor(i / 7) * 0.15); noOutline(t); g.add(t); }
+    return g;
+  }
+  if (id === 'rope') {
+    const cols = [0xff6f61, 0xffffff, 0x3a7bd5];
+    for (let i = 0; i < 9; i++) { const k = ball(cols[i % 3], 0.05, 0.045, 0.05, { lo: true }); k.position.set(-0.24 + i * 0.06, 0.045, Math.sin(i * 0.8) * 0.04); g.add(k); }
+    for (const x of [-0.3, 0.3]) { const knot = ball(0xff6f61, 0.075); knot.position.set(x, 0.07, 0); g.add(knot); }
+    return g;
+  }
+  if (id === 'scratcher') {
+    const base = rbox(0.5, 0.06, 0.5, 0.03, 0xb9a3ff); base.position.y = 0.03; g.add(base);
+    const post = mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 20), 0xd9b07a); post.position.y = 0.36; g.add(post);
+    for (let i = 0; i < 7; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.008, 6, 20), mat(0xb98a55)); r.rotation.x = Math.PI / 2; r.position.y = 0.12 + i * 0.075; noOutline(r); g.add(r); }
+    const top = mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 24), 0xb9a3ff); top.position.y = 0.68; g.add(top);
+    return g;
+  }
+  if (id === 'heatmat') {
+    const m = rbox(0.9, 0.05, 0.7, 0.04, 0xffb39a); m.position.y = 0.025; m.receiveShadow = true; g.add(m);
+    for (let i = 0; i < 4; i++) { const l = rbox(0.7, 0.006, 0.03, 0.003, 0xff8a70); l.position.set(0, 0.052, -0.24 + i * 0.16); noOutline(l); g.add(l); }
+    const knob = rbox(0.1, 0.03, 0.06, 0.01, 0xffffff); knob.position.set(0.48, 0.02, 0.3); g.add(knob);
+    return g;
+  }
+  if (id === 'purifier') {
+    const body = rbox(0.34, 0.62, 0.3, 0.08, 0xf6f8fb); body.position.y = 0.31; g.add(body);
+    const grill = rbox(0.22, 0.18, 0.02, 0.02, 0xd4dbe6); grill.position.set(0, 0.5, 0.152); noOutline(grill); g.add(grill);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), mat(0x7ad3a8)); led.position.set(0, 0.25, 0.152); noOutline(led); g.add(led);
+    return g;
+  }
+  if (id === 'carrier') {
+    const b = rbox(0.62, 0.4, 0.42, 0.08, 0xff9fb0); b.position.y = 0.2; g.add(b);
+    const door = rbox(0.02, 0.26, 0.28, 0.02, 0xffffff); door.position.set(0.31, 0.2, 0); g.add(door);
+    for (let i = 0; i < 4; i++) { const bar = rbox(0.012, 0.24, 0.012, 0.004, 0x888888); bar.position.set(0.322, 0.2, -0.09 + i * 0.06); noOutline(bar); g.add(bar); }
+    const h = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.02, 8, 20, Math.PI), mat(0xff8aa0)); h.position.y = 0.4; g.add(h);
     return g;
   }
   if (id === 'box') {
@@ -204,8 +287,6 @@ function build(id, item) {
       const lf = ball(0x4f9e5f, 0.03, 0.008, 0.018, { lo: true }); lf.position.set(x + 0.02, y + 0.075, z); g.add(lf);
     }
   }
-  g.traverse(o => { if (o.isMesh && !o.userData.noOutline && o.castShadow !== false) o.receiveShadow = true; });
-  if (LOOK.id === 'C') addOutlines(g, 1.04);
   return g;
 }
 

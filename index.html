@@ -36,7 +36,7 @@
       <button id="rot-l" aria-label="왼쪽으로 돌리기"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M4 3v5h5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="rot-r" aria-label="오른쪽으로 돌리기"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M20 3v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
-    <div id="gesture" class="gesture" hidden><p id="gesture-hint">손동작으로 가르쳐요</p><button id="gesture-end" class="pill">그만하기</button></div>
+    <div id="gesture" class="gesture" hidden><div class="gs-card"><div class="gs-top"><b>손동작 훈련</b><span id="gesture-hint">아래 동작 중 하나를 화면 아무 데나 손가락으로 그려요</span><button id="gesture-end" class="gs-x" aria-label="그만하기">✕</button></div><div id="gesture-cards" class="gs-cards"></div><p id="gesture-msg" class="gs-msg">아이가 보고 있어요</p></div></div>
     <div id="toast" class="toast" hidden></div>
   </div>
   <nav class="tabs" aria-label="메뉴">

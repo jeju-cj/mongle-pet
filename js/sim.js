@@ -25,7 +25,7 @@ export function schedToday(p) { const d = today(); if (!p.sched || p.sched.date 
 // 몽글 fills back up over real time (faster at night while the pet sleeps). activities never cost coins.
 export const MONGLE = { max: 100, perHour: 12, nightBoost: 1.5 };
 export const COST_BY_KIND = { 돌봄: 10, 쉬기: 5, 활동: 15, 교실: 20, 아르바이트: 30 };
-export function mongleCost(a) { if (a.mg !== undefined) return a.mg; return (COST_BY_KIND[a.kind] ?? 15) + (a.min >= 2 && a.kind !== '쉬기' ? 5 : 0) + (a.min >= 4 ? 5 : 0); }
+export function mongleCost(a, p) { if (a.mg !== undefined) return a.mg; return Math.max(0, (COST_BY_KIND[a.kind] ?? 15) + (a.min >= 2 && a.kind !== '쉬기' ? 5 : 0) + (a.min >= 4 ? 5 : 0) - (a.kind === '활동' && p?.gear?.includes('carrier') ? 5 : 0)); }
 function nightHours(from, to) { // hours between two times that fall in 22:00–06:00
   let h = 0; for (let t = from; t < to; t += 600000) { const hr = new Date(t).getHours(); if (hr >= 22 || hr < 6) h += Math.min(600000, to - t) / 3.6e6; }
   return h;
@@ -34,11 +34,11 @@ export function mongleNow(p, now = Date.now()) {
   if (!p.mongle) p.mongle = { v: MONGLE.max, t: now };
   const m = p.mongle; if (now <= m.t) return Math.floor(m.v);
   const hrs = (now - m.t) / 3.6e6, nh = hrs > 30 ? hrs * 8 / 24 : nightHours(m.t, now);
-  m.v = Math.min(MONGLE.max, m.v + MONGLE.perHour * (hrs + nh * (MONGLE.nightBoost - 1))); m.t = now;
+  m.v = Math.min(MONGLE.max, m.v + MONGLE.perHour * (p.gear?.includes('heatmat') ? 1.3 : 1) * (hrs + nh * (MONGLE.nightBoost - 1))); m.t = now;
   return Math.floor(m.v);
 }
 // minutes until the gauge holds n
-export function mongleWait(p, n) { const v = mongleNow(p); return v >= n ? 0 : Math.ceil((n - v) / MONGLE.perHour * 60); }
+export function mongleWait(p, n) { const v = mongleNow(p); return v >= n ? 0 : Math.ceil((n - v) / (MONGLE.perHour * (p.gear?.includes('heatmat') ? 1.3 : 1)) * 60); }
 export function migratePet(p) { if (p && p.modeDays && p.tv !== 2) { p.turns = Math.round(turnsOf(p) * 2); p.tv = 2; } }
 export const turnsOf = p => p.turns ?? p.week;
 // turns still needed until a game week (e.g. the next stage)
@@ -59,11 +59,18 @@ export function tick(S, now = Date.now()) {
   const hrs = Math.min(72, Math.max(0, (now - p.lastTick) / 3.6e6));
   if (hrs <= 0) return { poops: 0 };
   const night = isNight(now);
+  // pet supplies placed in the room (shop > 펫용품)
+  const gear = p.gear = gearOf(S), has = id => gear.includes(id);
+  const cleanK = (has('litter') ? 0.7 : 1) * (has('purifier') ? 0.6 : 1);
+  const boredK = (has('nosemat') ? 0.75 : 1) * (has('rope') ? 0.8 : 1) * (has('scratcher') ? 0.8 : 1);
+  const calmPerHr = (has('nosemat') ? 0.6 : 0) + (has('scratcher') ? 0.4 : 0);
   const foodie = 1 + (p.traits.foodie - 0.4) * 0.4;
   p.needs.hunger = clamp(p.needs.hunger - DECAY.hunger * foodie * hrs * (night ? 0.4 : 1), 8, 100);
   p.needs.thirst = clamp(p.needs.thirst - DECAY.thirst * hrs * (night ? 0.4 : 1), 8, 100);
-  p.needs.clean = clamp(p.needs.clean - DECAY.clean * hrs, 10, 100);
-  p.needs.bored = clamp(p.needs.bored - DECAY.bored * (0.6 + p.traits.active * 0.8) * hrs * (night ? 0.2 : 1), 8, 100);
+  if (has('fountain')) p.needs.thirst = Math.max(p.needs.thirst, 55);
+  if (has('feeder')) p.needs.hunger = Math.max(p.needs.hunger, 45);
+  p.needs.clean = clamp(p.needs.clean - DECAY.clean * cleanK * hrs, 10, 100);
+  p.needs.bored = clamp(p.needs.bored - DECAY.bored * boredK * (0.6 + p.traits.active * 0.8) * hrs * (night ? 0.2 : 1), 8, 100);
   p.needs.sleepy = clamp(p.needs.sleepy + (night ? 12 : -4) * hrs, 10, 100);
   // poops appear over time (about every 6 hours); cleaning them is a mission
   let poops = 0;
@@ -72,12 +79,15 @@ export function tick(S, now = Date.now()) {
   // health slips only when several needs stay low
   const low = ['hunger', 'thirst', 'clean'].filter(k => p.needs[k] < 25).length;
   p.needs.health = clamp(p.needs.health + (low >= 2 ? -3 : 1.5) * hrs, 20, 100);
-  p.hidden.stress = clamp(p.hidden.stress + (low ? 1.5 : -0.8) * hrs, 0, 100);
+  p.hidden.stress = clamp(p.hidden.stress + ((low ? 1.5 : -0.8) - calmPerHr) * hrs, 0, 100);
   p.hidden.dirt = clamp(1 - p.needs.clean / 100, 0, 1);
-  p.hidden.fur = clamp(p.hidden.fur + hrs / (24 * 20), 0, 1); // fur grows over about 20 days
+  p.hidden.fur = clamp(p.hidden.fur + hrs / (24 * 20) * (has('purifier') ? 0.6 : 1), 0, 1); // fur grows over about 20 days
   p.lastTick = now;
   return { poops };
 }
+// which pet supplies are set out in the room
+export function gearOf(S) { return (S.room?.items || []).map(i => i.type).filter(t => GEAR_IDS.includes(t)); }
+export const GEAR_IDS = ['pad', 'litter', 'fountain', 'feeder', 'nosemat', 'rope', 'scratcher', 'heatmat', 'purifier', 'carrier'];
 export function isNight(now = Date.now()) { const h = new Date(now).getHours(); return h >= 22 || h < 7; }
 export function missedHours(S, now = Date.now()) { return S.pet ? (now - (S.pet.lastSeen || now)) / 3.6e6 : 0; }
 
@@ -135,7 +145,7 @@ function runAct(S, a, power = 1, payCoins = false) {
     if (!d) continue;
     p.stats[k] = clamp(p.stats[k] + d, 0, 100); r.gains[k] = d;
   }
-  p.hidden.stress = clamp(stress + (a.stress < 0 ? a.stress * Math.max(0.5, power) : a.stress) + (fail ? 3 : 0), 0, 100);
+  p.hidden.stress = clamp(stress + (a.stress < 0 ? a.stress * Math.max(0.5, power) : a.stress) + (fail ? 3 : 0) - (a.kind === '활동' && p.gear?.includes('carrier') ? 2 : 0), 0, 100);
   if (a.bond) p.hidden.bond = clamp(p.hidden.bond + a.bond, 0, 100);
   if (a.kind === '쉬기') p.restCount = (p.restCount || 0) + 1;
   if (a.earn) {
@@ -171,7 +181,7 @@ export function runSlot(S, actId, now = new Date()) {
   const a = ACTS.find(x => x.id === actId); if (!a) return null;
   if (i === 3 && !['쉬기', '돌봄'].includes(a.kind)) return null; // night: only rest
   const first = !sc.done[i];
-  const cost = first ? 0 : mongleCost(a), left = mongleNow(p, now.getTime());
+  const cost = first ? 0 : mongleCost(a, p), left = mongleNow(p, now.getTime());
   if (cost > left) return { short: cost - left, wait: mongleWait(p, cost) };
   if (cost) { p.mongle.v -= cost; }
   // extra activities: a little less effect, and less again when repeating the same one in this slot

@@ -204,6 +204,33 @@ function bedSpot() {
   return b ? { x: b.position.x, z: b.position.z } : null;
 }
 function goTo(x, z, then, speed = 1) { ai.mode = 'walk'; ai.goal = { x, z }; ai.then = then; ai.speed = speed; }
+function gearAt(...ids) { return furn.children.find(f => ids.includes(f.userData.item?.type)); }
+function near(f, d = 0.55) { // a spot just in front of a piece of furniture, facing it
+  const y = f.rotation.y, r = f.userData.def.r;
+  const x = f.position.x + Math.sin(y) * (r + d * 0.5), z = f.position.z + Math.cos(y) * (r + d * 0.5);
+  return blocked(x, z, 0.1) ? freeSpot() : { x, z };
+}
+// using the pet supplies on its own
+function useGear() {
+  const P = pet, cat = P.cat, n = G.pet.needs;
+  const opts = [];
+  const fo = gearAt('fountain'); if (fo && n.thirst < 92) opts.push([fo, () => { trick('sniff', 2.4); say('할짝할짝', 1500); n.thirst = Math.min(100, n.thirst + 8); }]);
+  const fe = gearAt('feeder'); if (fe && n.hunger < 85) opts.push([fe, () => { trick('sniff', 2.4); sfx.chomp(); say('오독오독', 1500); n.hunger = Math.min(100, n.hunger + 6); }]);
+  const nm = gearAt('nosemat'); if (nm) opts.push([nm, () => { trick('sniff', 3.2); say('킁킁 간식 어딨지', 1800); n.bored = Math.min(100, n.bored + 6); }, true]);
+  const rp = gearAt('rope'); if (rp && !cat) opts.push([rp, () => { trick('bow', 2.4); say('으르릉 놀자!', 1500); n.bored = Math.min(100, n.bored + 5); }, true]);
+  const sc = gearAt('scratcher'); if (sc && cat) opts.push([sc, () => { trick('scratch', 2.6); say('박박박', 1400); n.bored = Math.min(100, n.bored + 5); }]);
+  if (!opts.length) return false;
+  const [f, then, on] = opts[Math.floor(Math.random() * opts.length)];
+  const s = on ? { x: f.position.x, z: f.position.z } : near(f);
+  goTo(s.x, s.z, () => { faceTo(Math.atan2(f.position.x - pet.root.position.x, f.position.z - pet.root.position.z), 1, 1); then(); }, 0.8);
+  return true;
+}
+// where poop lands: on the pad or in the litter box if there is one
+function toiletSpot() {
+  const t = gearAt('litter', 'pad'); if (!t) return null;
+  const a = Math.random() * Math.PI * 2, rr = Math.random() * t.userData.def.r * 0.45;
+  return { x: t.position.x + Math.cos(a) * rr, z: t.position.z + Math.sin(a) * rr, toilet: t.userData.item.type };
+}
 function think() {
   if (pet.newborn) { ai.mode = 'sleep'; ai.t = 5; return; }
   if (Math.random() < 0.3 && rhythmTrick()) return;
@@ -213,6 +240,7 @@ function think() {
   if (r < 0.1 && bed) goTo(bed.x, bed.z, () => { ai.mode = 'sleep'; ai.t = 6 + Math.random() * 4; const b = furn.children.find(f => f.userData.def.spot === 'sleep'); if (b) remember('spot', b.userData.item.type); });
   else if (r < 0.42) { const s = freeSpot(); goTo(s.x, s.z, () => { ai.mode = 'idle'; ai.t = 1 + Math.random() * 2; }); }
   else if (r < 0.52) { const s = freeSpot(); goTo(s.x, s.z, () => trick('sniff', 2.2), 0.55); }
+  else if (r < 0.6 && useGear()) { /* went to play with or use a pet supply */ }
   else if (r < 0.64) { ai.mode = 'sit'; ai.t = 2.5 + Math.random() * 2; }
   else if (r < 0.71) trick('yawn', 2);
   else if (r < 0.77) trick('stretch', 2.4);
@@ -636,7 +664,8 @@ export function addItem(type, extra) {
   curItems().push(it);
   const f = makeFurniture(it); furn.add(f);
   f.userData.drop = 1; f.position.y = 1.5;
-  selected = f; markSelected(); persist();
+  if (mode === 'deco') { selected = f; markSelected(); }
+  persist();
   sfx.pop(); buzz(10);
   return { ok: true };
 }
@@ -1107,13 +1136,13 @@ function syncMarks() {
   while (marksG.children.length) marksG.remove(marksG.children[0]);
   if (place !== 'room') return;
   // anything left under furniture or outside a room that changed size is moved to where it can be seen and tapped
-  for (const m of [...G.marks.poop, ...G.marks.toys]) if (blocked(m.x, m.z, 0.05)) { const f = freeSpot(); m.x = f.x; m.z = f.z; }
+  for (const m of [...G.marks.poop, ...G.marks.toys]) if (!m.toilet && blocked(m.x, m.z, 0.05)) { const f = freeSpot(); m.x = f.x; m.z = f.z; }
   for (const m of G.marks.poop) marksG.add(poopMesh(m));
   for (const m of G.marks.prints) marksG.add(printMesh(m));
   for (const m of G.marks.toys) marksG.add(toyMesh(m));
 }
 function poopMesh(m) {
-  const g = new THREE.Group(); g.position.set(m.x, 0, m.z);
+  const g = new THREE.Group(); g.position.set(m.x, m.toilet === 'litter' ? 0.2 : m.toilet === 'pad' ? 0.03 : 0, m.z); if (m.toilet) g.scale.setScalar(0.8);
   for (const [y, r] of [[0.04, 0.09], [0.1, 0.07], [0.15, 0.045]]) { const b = ball(0x8a5a3a, r, r * 0.75, r); b.position.y = y; g.add(b); }
   g.userData.mark = { kind: 'poop', ref: m };
   g.traverse(o => { o.userData.markG = g; });
@@ -1138,17 +1167,17 @@ export function potty() {
   if (!pet || act || mode !== 'care' || place !== 'room' || G.marks.poop.length >= 4) return false;
   const P = pet, drop = () => {
     const b = { x: P.root.position.x - Math.sin(P.root.rotation.y) * 0.38 * P.scale, z: P.root.position.z - Math.cos(P.root.rotation.y) * 0.38 * P.scale };
-    const spot = blocked(b.x, b.z, 0.05) ? freeSpot() : b;
+    const spot = toiletSpot() || (blocked(b.x, b.z, 0.05) ? freeSpot() : b);
     G.marks.poop.push(spot); syncMarks(); persist(); sfx.pop();
     say(P.cat ? '시원하다냥' : '휴~ 시원해', 1800); H0.onPotty?.();
   };
   if (P.newborn) { say('끙…', 1400); setTimeout(drop, 1400); return true; }
-  const f = freeSpot();
-  goTo(f.x, f.z, () => { ai.mode = 'sit'; ai.t = 2.2; say('끙…', 1500); setTimeout(drop, 1500); }, 0.8);
+  const tl = gearAt('litter', 'pad'), f = tl ? { x: tl.position.x, z: tl.position.z } : freeSpot();
+  goTo(f.x, f.z, () => { ai.mode = 'sit'; ai.t = 2.2; say(tl ? (tl.userData.item.type === 'litter' ? '사각사각…' : '패드 위에서 끙…') : '끙…', 1500); setTimeout(drop, 1500); }, 0.8);
   return true;
 }
 export function addPoops(n) {
-  for (let i = 0; i < n && G.marks.poop.length < 4; i++) { const s = freeSpot(); G.marks.poop.push({ x: s.x, z: s.z }); }
+  for (let i = 0; i < n && G.marks.poop.length < 4; i++) { const t = toiletSpot(), s = t || freeSpot(); G.marks.poop.push(t ? { x: s.x, z: s.z, toilet: t.toilet } : { x: s.x, z: s.z }); }
   syncMarks(); persist();
 }
 function addPrints() {
@@ -1171,6 +1200,7 @@ function cleanMark(g) {
   burst(g.position.clone().add(new THREE.Vector3(0, 0.1, 0)), starTex, 5, 0.6, 0.14);
   marksG.remove(g); sfx.pop(); buzz(8); persist();
   H0.onCare?.(m.kind === 'poop' ? 'clean' : 'tidy');
+  if (m.ref.toilet) say(m.ref.toilet === 'litter' ? '모래 정리 고마워냥' : '패드에 잘 쌌지?', 1600);
 }
 
 // ---------- realism: greeting, daily rhythm, mood body language, seasons ----------

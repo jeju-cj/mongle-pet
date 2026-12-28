@@ -2,6 +2,7 @@
 import { load, save, newPet, exportBackup, importBackup, wipe, today } from './save.js';
 import { BREEDS, EYES, WEAR } from './model.js';
 import { WALLS, FLOORS, CATALOG } from './room.js';
+import { BUILD, NOTES } from './updates.js';
 import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, ageText, SEASONS, seasonOf, josa } from './data.js';
 import * as sim from './sim.js';
 import * as W from './world.js';
@@ -267,7 +268,7 @@ function dayHtml() {
   const list = acts.filter(a => !night || ['쉬기', '돌봄'].includes(a.kind));
   const tag = a => {
     if (free) return `<em class="free">무료</em>`;
-    const c = sim.mongleCost(a);
+    const c = sim.mongleCost(a, G.pet);
     return c <= mg ? `<em class="mg">☁ ${c}</em>` : `<em class="mg short">☁ ${c} · ${sim.mongleWait(p, c)}분 뒤</em>`;
   };
   const earn = a => a.earn ? ` · 코인 +${a.earn[0]}~${a.earn[1]}` : '';
@@ -275,7 +276,7 @@ function dayHtml() {
   ${mongleHtml(mg)}
   <div class="slots s4">${sim.SLOTS.map(slotCard).join('')}</div>
   <p class="label">스트레스 ${Math.round(p.hidden.stress)} · 몽글은 1시간에 ${sim.MONGLE.perHour}씩, 밤에는 더 빨리 차요 · 같은 활동을 또 하면 효과가 줄어요${night ? ' · 밤에는 쉬는 일만 할 수 있어요' : ''}</p>
-  ${kinds.map(k => { const l = list.filter(a => a.kind === k); if (!l.length) return ''; return `<p class="label">${k}</p>` + l.map(a => `<button class="act ${!free && sim.mongleCost(a) > mg ? 'off' : ''}" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc((fx(a) || '푹 쉬어요') + earn(a))}</span>${tag(a)}</button>`).join(''); }).join('')}`;
+  ${kinds.map(k => { const l = list.filter(a => a.kind === k); if (!l.length) return ''; return `<p class="label">${k}</p>` + l.map(a => `<button class="act ${!free && sim.mongleCost(a, G.pet) > mg ? 'off' : ''}" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc((fx(a) || '푹 쉬어요') + earn(a))}</span>${tag(a)}</button>`).join(''); }).join('')}`;
 }
 async function runSlotUI(actId, el) {
   const out = sim.runSlot(G, actId);
@@ -295,7 +296,7 @@ async function runSlotUI(actId, el) {
   if (out.ending) await showEnding(out.ending);
   hud(); persist(true); nudgeGuide();
   const nx = sim.SLOTS[(out.slot + 1) % 4];
-  const cheap = sim.actsFor(G).filter(a => out.slot !== 3 || ['쉬기', '돌봄'].includes(a.kind)).some(a => sim.mongleCost(a) <= out.mongle);
+  const cheap = sim.actsFor(G).filter(a => out.slot !== 3 || ['쉬기', '돌봄'].includes(a.kind)).some(a => sim.mongleCost(a, G.pet) <= out.mongle);
   if (out.first && !G.firsts.mongle) { G.firsts.mongle = Date.now(); persist(); setTimeout(() => showTip('☁', `더 놀고 싶으면 몽글을 써서 더 할 수 있어요. 몽글은 시간이 지나면 다시 차요`, () => openSheet('day'), '하루 일과', 8000), 600); }
   else setTimeout(() => showTip('☁', cheap ? `몽글 ${out.mongle} 남았어요. 지금 더 할 수 있어요` : `몽글을 다 썼어요. 다음 일과는 ${nx.name}(${hh(nx.from)})`, cheap ? () => openSheet('day') : null, cheap ? '하루 일과' : '', 5000), 600);
 }
@@ -350,7 +351,7 @@ function decoHtml() {
   return `<p class="label">${place === 'yard' ? '마당' : '방'}을 꾸며요. 가구를 누르면 돌리기 버튼이 떠요. 끌어서 옮겨요.</p>
   <div class="row" id="sel-tools" ${selDef ? '' : 'hidden'}><b>${selDef ? esc(selDef.name) : ''}</b><button class="pill ghost" data-rot="1">왼쪽 돌리기</button><button class="pill ghost" data-rot="-1">오른쪽 돌리기</button><button class="pill ghost" id="sel-del">창고에 넣기</button></div>
   <p class="label">가구 사서 놓기</p>
-  <div class="chips">${CATALOG.filter(c => !c.custom).map(c => { const st = R.store.filter(t => t === c.id).length; return `<button data-add="${c.id}" class="${st ? 'stock' : G.coins < c.price ? 'poor' : ''}">${c.name}${st ? `<small>창고 ${st}</small>` : price(c.price)}</button>`; }).join('')}</div>
+  <div class="chips">${CATALOG.filter(c => !c.custom && !c.gear).map(c => { const st = R.store.filter(t => t === c.id).length; return `<button data-add="${c.id}" class="${st ? 'stock' : G.coins < c.price ? 'poor' : ''}">${c.name}${st ? `<small>창고 ${st}</small>` : price(c.price)}</button>`; }).join('')}</div>
   ${designsHtml()}
   ${place === 'room' ? `<p class="label">벽지</p><div class="chips">${WALLS.map(w => `<button data-wall="${w.id}" class="${w.id === R.wall ? 'on' : ''}">${w.name}${R.owned.wall.includes(w.id) ? '<small>보유</small>' : price(w.price)}</button>`).join('')}</div>
   <p class="label">바닥</p><div class="chips">${FLOORS.map(f => `<button data-floor="${f.id}" class="${f.id === R.floor ? 'on' : ''}">${f.name}${R.owned.floor.includes(f.id) ? '<small>보유</small>' : price(f.price)}</button>`).join('')}</div>` : ''}`;
@@ -360,12 +361,16 @@ W.hooks.onSelect = def => { selDef = def; if (sheetName === 'deco') renderSheet(
 
 // shop
 function shopHtml() {
-  const tabs = [['mart', '마트'], ['wear', '옷·액세서리'], ['furn', '가구'], ['salon', '미용실'], ['estate', '부동산'], ['adopt', '입양센터']];
+  const tabs = [['mart', '마트'], ['gear', '펫용품'], ['wear', '옷·액세서리'], ['furn', '가구'], ['salon', '미용실'], ['estate', '부동산'], ['adopt', '입양센터']];
   let inner = '';
   if (shopTab === 'mart') inner = `<div class="grid3">${GOODS.map(g => `<button class="tile ${G.coins < g.price ? 'off' : ''}" data-buy="${g.id}">${g.name}<small>${esc(g.note)}</small><small>${won(g.price)}코인 · 보유 ${G.bag[g.id] || 0}</small></button>`).join('')}</div>`;
   if (shopTab === 'wear') {
     const w = G.wardrobe;
     inner = `<p class="label">산 옷은 다시 누르면 입히고 벗겨요.</p><div class="grid3">${WEAR.filter(x => !x.custom).map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; return `<button class="tile ${on ? 'on' : ''} ${!own && G.coins < x.price ? 'off' : ''}" data-wear="${x.id}">${x.name}<small>${own ? (on ? '입는 중' : '보유') : won(x.price) + '코인'}</small></button>`; }).join('')}</div>`;
+  }
+  if (shopTab === 'gear') {
+    const cat = G.pet.sp === 'cat', placed = t => G.room.items.filter(i => i.type === t).length + G.room.store.filter(x => x === t).length;
+    inner = `<p class="label">사서 방에 놓으면 바로 효과가 있어요. 꾸미기에서 옮길 수 있어요.</p><div class="gear">${CATALOG.filter(c => c.gear && !(c.cat && !cat)).map(c => { const n = placed(c.id); return `<button class="gi ${n ? 'own' : G.coins < c.price ? 'off' : ''}" data-gear="${c.id}"><b>${c.name}</b><span>${esc(c.note)}</span><em>${n ? '방에 있어요' : won(c.price) + '코인'}</em></button>`; }).join('')}</div>`;
   }
   if (shopTab === 'furn') inner = `<p class="label">가구는 꾸미기에서 사서 바로 놓아요.</p><button class="pill" data-go="deco">꾸미기 열기</button>`;
   if (shopTab === 'salon') inner = `<p class="label">털이 자라면 덥수룩해져요. 지금 털 길이 ${Math.round(G.pet.hidden.fur * 100)}%</p><button class="pill" data-salon="1">털 다듬기 (200코인)</button>`;
@@ -510,6 +515,14 @@ function bindSheet(body) {
   body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
   body.querySelectorAll('[data-mission]').forEach(b => b.onclick = () => { W.buzz(6); startMission(b.dataset.mission); });
   body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { W.buzz(8); runSlotUI(b.dataset.act, b); });
+  body.querySelectorAll('[data-gear]').forEach(b => b.onclick = () => {
+    const id = b.dataset.gear, c = CATALOG.find(x => x.id === id);
+    if (G.room.items.some(i => i.type === id)) { showTip('🐾', `${c.name}${josa(c.name, '은', '는').slice(-1)} 이미 방에 있어요. ${c.note}`, null, '', 4500); return; }
+    if (W.getPlace() !== 'room') { showTip('🏠', '방에 있을 때 놓을 수 있어요', null, '', 3500); return; }
+    const r = W.addItem(id); if (r.need) { noMoney(r.need, b); return; }
+    W.buzz(15); closeSheet(); hud(); persist(true);
+    showTip('🐾', `${c.name}${josa(c.name, '을', '를').slice(-1)} 방에 놓았어요. ${c.note}`, null, '', 6000);
+  });
   body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const r = W.addItem(b.dataset.add); if (r.need) noMoney(r.need, b); else { firstReward('deco'); persist(); renderSheet(); hud(); } });
   body.querySelectorAll('[data-wall]').forEach(b => b.onclick = () => { const r = W.buyTheme('wall', b.dataset.wall, WALLS.find(w => w.id === b.dataset.wall).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
   body.querySelectorAll('[data-floor]').forEach(b => b.onclick = () => { const r = W.buyTheme('floor', b.dataset.floor, FLOORS.find(f => f.id === b.dataset.floor).price); if (r.need) noMoney(r.need, b); else { persist(); renderSheet(); } });
@@ -880,10 +893,33 @@ function switchPet(ix) {
 
 // ---------- gesture training ----------
 let gestureOn = false, gPts = [], gStart = 0, downCount = 0, downT = 0;
+// hand-gesture training: four cards show how to draw each move (animated), and every try gets a clear answer
+const GS_ICON = {
+  sit: '<svg viewBox="0 0 48 48"><path class="gs-path" d="M24 8v26"/><path class="gs-head" d="M16 28l8 8 8-8"/><circle class="gs-dot gs-a-down" cx="24" cy="10" r="5"/></svg>',
+  down: '<svg viewBox="0 0 48 48"><path class="gs-path" d="M16 8v24M32 8v24"/><path class="gs-head" d="M10 26l6 6 6-6M26 26l6 6 6-6"/><circle class="gs-dot gs-a-down2" cx="16" cy="10" r="4.5"/></svg>',
+  spin: '<svg viewBox="0 0 48 48"><path class="gs-path" d="M24 9a15 15 0 1 1-14.3 10.5"/><path class="gs-head" d="M6 13l3.7 6.5 6.6-3.4"/><g class="gs-a-spin"><circle class="gs-dot" cx="24" cy="9" r="4.5"/></g></svg>',
+  paw: '<svg viewBox="0 0 48 48"><circle class="gs-ring gs-a-press" cx="24" cy="24" r="14"/><circle class="gs-dot gs-a-hold" cx="24" cy="24" r="6"/></svg>'
+};
+const gsWins = {};
 function startGestures() {
   gestureOn = true; $('gesture').hidden = false;
-  $('gesture-hint').innerHTML = GESTURES.map(g => `<b>${g.name}</b>: ${g.hint}`).join(' · ');
+  $('gesture-cards').innerHTML = GESTURES.map(g => `<button class="gs-c" data-g="${g.id}">${GS_ICON[g.id] || ''}<b>${g.name}</b><small>${g.hint}</small><em>${gsWins[g.id] ? gsWins[g.id] + '번 성공' : ''}</em></button>`).join('');
+  $('gesture-cards').querySelectorAll('[data-g]').forEach(b => b.onclick = () => { b.classList.remove('demo'); void b.offsetWidth; b.classList.add('demo'); gsMsg(`${GESTURES.find(x => x.id === b.dataset.g).name}: ${GESTURES.find(x => x.id === b.dataset.g).hint}`, ''); });
+  gsMsg('아이가 보고 있어요. 위 그림처럼 화면에 그려 보세요', '');
   W.say('뭐 가르쳐 줄 거야?');
+}
+function gsMsg(t, cls) { const m = $('gesture-msg'); m.textContent = t; m.className = 'gs-msg ' + (cls || ''); if (cls) { void m.offsetWidth; m.classList.add('pop'); } }
+function gsResult(g, ok) {
+  const card = $('gesture-cards').querySelector(`[data-g="${g}"]`), name = GESTURES.find(x => x.id === g).name;
+  if (ok === null) { gsMsg('지금은 바빠요. 아이가 쉬고 나면 다시 해요', 'warn'); return; }
+  if (ok) {
+    gsWins[g] = (gsWins[g] || 0) + 1;
+    if (card) { card.classList.remove('win'); void card.offsetWidth; card.classList.add('win'); card.querySelector('em').textContent = gsWins[g] + '번 성공'; }
+    gsMsg(`${name} 성공! 잘했어요`, 'ok');
+  } else {
+    if (card) { card.classList.remove('miss'); void card.offsetWidth; card.classList.add('miss'); }
+    gsMsg(`'${name}' 동작은 맞게 그렸어요. 아이가 아직 헷갈려해요, 연습할수록 잘해요`, 'warn');
+  }
 }
 $('gesture-end').onclick = () => { gestureOn = false; $('gesture').hidden = true; };
 const stageEl = $('stage');
@@ -908,11 +944,11 @@ stageEl.addEventListener('pointerup', () => {
   if (len < 15 && dur > 450) g = 'paw';
   else if (len > 160 && Math.hypot(dx, dy) < len * 0.35) g = 'spin';
   else if (dy > 60 && Math.abs(dx) < dy * 0.7) { const now = performance.now(); downCount = now - downT < 900 ? downCount + 1 : 1; downT = now; g = downCount >= 2 ? 'down' : 'sit'; }
-  if (!g) return;
-  setTimeout(() => {
-    const ok = W.doGesture(g);
-    if (ok) toast(`${GESTURES.find(x => x.id === g).name} 성공!`);
-  }, g === 'sit' ? 450 : 0);
+  if (!g) {
+    if (len > 20 || dur > 200) { W.buzz([8, 40, 8]); gsMsg(dy < -40 ? '위로는 없어요. 아래로 쭉 쓸어 보세요' : '무슨 동작인지 몰랐어요. 위 그림처럼 그려 보세요', 'bad'); }
+    return;
+  }
+  setTimeout(() => gsResult(g, W.doGesture(g)), g === 'sit' ? 450 : 0);
 }, true);
 
 // ---------- real weather (Open-Meteo, no key) ----------
@@ -1058,10 +1094,34 @@ function startGame(fresh) {
     const pick = await modal(`<h3>키우기 모드가 생겼어요</h3><p>${esc(josa(p.name, '이', '가'))} 1살이 될 때까지 걸리는 진짜 시간을 골라 주세요. 지금까지 자란 만큼은 그대로예요.</p>`, sim.MODES.map(m => [`${m.name} · ${m.sub}`, m.days]));
     sim.setGrowthMode(p, pick); persist(true); hud();
   }, 1500);
+  // what's new, once per version (new players skip it)
+  if (fresh) G.seenBuild = BUILD;
+  else if (G.seenBuild !== BUILD && NOTES[BUILD]) setTimeout(async () => {
+    while (!$('modal').hidden) await new Promise(r => setTimeout(r, 500)); // after any other popup
+    G.seenBuild = BUILD; persist(true);
+    await modal(`<h3>신규 업데이트 <small class="ver">v${BUILD}</small></h3><ul class="upd">${NOTES[BUILD].map(l => { const [k, ...r] = l.split(' : '); return `<li><b>${esc(k)}</b>${r.length ? ' : ' + esc(r.join(' : ')) : ''}</li>`; }).join('')}</ul>`, [['확인', 1]]);
+  }, 1800);
   if (G.settings.overlay && native?.canOverlay?.()) native.setOverlay(true); // keep the floating pet on after app updates
   native?.ready?.();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && sheetName === 'more') renderSheet(); });
+// new version on the web: when the player comes back to the app, load it right away (saved first)
+let verChecked = 0;
+async function checkUpdate() {
+  if (Date.now() - verChecked < 60 * 1000 || !navigator.onLine) return;
+  verChecked = Date.now();
+  try {
+    const j = await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json();
+    if (!j.v || j.v === BUILD) return;
+    if (sessionStorage.getItem('mp-reload') === j.v) return; // tried once already this session
+    sessionStorage.setItem('mp-reload', j.v);
+    if (G.pet) G.pet.lastSeen = Date.now();
+    persist(true);
+    location.reload();
+  } catch (e) { /* offline or not reachable: keep playing */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheetName && $('modal').hidden) checkUpdate(); });
+setTimeout(checkUpdate, 4000);
 window.addEventListener('pagehide', () => { if (G.pet) G.pet.lastSeen = Date.now(); persist(true); });
 setTimeout(() => {
   $('loading').hidden = true;
