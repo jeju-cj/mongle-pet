@@ -18,7 +18,27 @@ export const SLOTS = [
   { name: '저녁', from: 17, to: 22 }, { name: '밤', from: 22, to: 6 }
 ];
 export function slotNow(d = new Date()) { const h = d.getHours(); return h >= 6 && h < 11 ? 0 : h >= 11 && h < 17 ? 1 : h >= 17 && h < 22 ? 2 : 3; }
-export function schedToday(p) { const d = today(); if (!p.sched || p.sched.date !== d) p.sched = { date: d, done: [null, null, null, null] }; return p.sched; }
+export function schedToday(p) { const d = today(); if (!p.sched || p.sched.date !== d) p.sched = { date: d, done: [null, null, null, null], extra: [[], [], [], []] }; if (!p.sched.extra) p.sched.extra = [[], [], [], []]; return p.sched; }
+
+// ---------- 몽글: the activity gauge ----------
+// each time slot's first activity is free and moves the days along; after that, activities use 몽글.
+// 몽글 fills back up over real time (faster at night while the pet sleeps). activities never cost coins.
+export const MONGLE = { max: 100, perHour: 12, nightBoost: 1.5 };
+export const COST_BY_KIND = { 돌봄: 10, 쉬기: 5, 활동: 15, 교실: 20, 아르바이트: 30 };
+export function mongleCost(a) { if (a.mg !== undefined) return a.mg; return (COST_BY_KIND[a.kind] ?? 15) + (a.min >= 2 && a.kind !== '쉬기' ? 5 : 0) + (a.min >= 4 ? 5 : 0); }
+function nightHours(from, to) { // hours between two times that fall in 22:00–06:00
+  let h = 0; for (let t = from; t < to; t += 600000) { const hr = new Date(t).getHours(); if (hr >= 22 || hr < 6) h += Math.min(600000, to - t) / 3.6e6; }
+  return h;
+}
+export function mongleNow(p, now = Date.now()) {
+  if (!p.mongle) p.mongle = { v: MONGLE.max, t: now };
+  const m = p.mongle; if (now <= m.t) return Math.floor(m.v);
+  const hrs = (now - m.t) / 3.6e6, nh = hrs > 30 ? hrs * 8 / 24 : nightHours(m.t, now);
+  m.v = Math.min(MONGLE.max, m.v + MONGLE.perHour * (hrs + nh * (MONGLE.nightBoost - 1))); m.t = now;
+  return Math.floor(m.v);
+}
+// minutes until the gauge holds n
+export function mongleWait(p, n) { const v = mongleNow(p); return v >= n ? 0 : Math.ceil((n - v) / MONGLE.perHour * 60); }
 export function migratePet(p) { if (p && p.modeDays && p.tv !== 2) { p.turns = Math.round(turnsOf(p) * 2); p.tv = 2; } }
 export const turnsOf = p => p.turns ?? p.week;
 // turns still needed until a game week (e.g. the next stage)
@@ -100,27 +120,27 @@ export function actsFor(S) {
 }
 
 // resolve one slot: returns a result card
-function runAct(S, a) {
+function runAct(S, a, power = 1, payCoins = false) {
   const p = S.pet;
   const stress = p.hidden.stress;
   const r = { act: a, gains: {}, coins: 0, ok: true, line: '' };
-  if (a.cost) { S.coins -= a.cost; r.coins -= a.cost; }
+  if (payCoins && a.cost) { S.coins -= a.cost; r.coins -= a.cost; } // old day flow only; the time-slot day costs no coins
   // success: high stress or a stubborn mood can make a class go badly
   const fail = a.kind !== '쉬기' && a.kind !== '돌봄' && Math.random() < 0.08 + Math.max(0, stress - 60) / 100 + p.traits.stubborn * 0.06;
   r.ok = !fail;
-  const mult = (fail ? 0.4 : (1 + (p.hidden.bond / 200))) * Math.min(1.5, 168 / totalTurns(p)); // longer modes: smaller steps, same end
+  const mult = (fail ? 0.4 : (1 + (p.hidden.bond / 200))) * Math.min(1.5, 168 / totalTurns(p)) * power; // longer modes: smaller steps, same end
   for (const [k, v] of Object.entries(a.fx)) {
     const raw = v * mult * (v > 0 ? 1 + (Math.random() * 0.4 - 0.1) : 1);
     const d = Math.trunc(raw) + (Math.random() < Math.abs(raw % 1) ? Math.sign(raw) : 0);
     if (!d) continue;
     p.stats[k] = clamp(p.stats[k] + d, 0, 100); r.gains[k] = d;
   }
-  p.hidden.stress = clamp(stress + a.stress + (fail ? 3 : 0), 0, 100);
+  p.hidden.stress = clamp(stress + (a.stress < 0 ? a.stress * Math.max(0.5, power) : a.stress) + (fail ? 3 : 0), 0, 100);
   if (a.bond) p.hidden.bond = clamp(p.hidden.bond + a.bond, 0, 100);
   if (a.kind === '쉬기') p.restCount = (p.restCount || 0) + 1;
   if (a.earn) {
     const keyv = a.key ? p.stats[a.key] : 30;
-    const c = Math.round(a.earn[0] + (a.earn[1] - a.earn[0]) * clamp(keyv / 80, 0, 1) * (fail ? 0.4 : 1));
+    const c = Math.round((a.earn[0] + (a.earn[1] - a.earn[0]) * clamp(keyv / 80, 0, 1)) * (fail ? 0.4 : 1) * Math.max(0.4, power));
     S.coins += c; r.coins += c;
   }
   // body weight: active days slim, rest days and snacks fatten
@@ -148,17 +168,24 @@ function failLine(a, p) {
 // do one real-time slot now (아침/점심/저녁/밤): returns null if this slot is closed or already done
 export function runSlot(S, actId, now = new Date()) {
   const p = S.pet, sc = schedToday(p), i = slotNow(now);
-  if (sc.done[i]) return null;
   const a = ACTS.find(x => x.id === actId); if (!a) return null;
   if (i === 3 && !['쉬기', '돌봄'].includes(a.kind)) return null; // night: only rest
-  if (a.cost && S.coins < a.cost) return { need: a.cost - S.coins };
-  const result = runAct(S, a);
+  const first = !sc.done[i];
+  const cost = first ? 0 : mongleCost(a), left = mongleNow(p, now.getTime());
+  if (cost > left) return { short: cost - left, wait: mongleWait(p, cost) };
+  if (cost) { p.mongle.v -= cost; }
+  // extra activities: a little less effect, and less again when repeating the same one in this slot
+  const reps = sc.extra[i].filter(x => x === a.id).length + (sc.done[i] === a.id ? 1 : 0);
+  const power = first ? 1 : 0.7 * Math.pow(0.6, reps);
+  const result = runAct(S, a, power);
+  const out = { result, slot: i, first, cost, mongle: mongleNow(p, now.getTime()), stageUp: null, event: null, contest: null, ending: null };
+  if (!first) { sc.extra[i].push(a.id); return out; }
   sc.done[i] = a.id;
   const beforeStage = stageOf(p.week);
   p.turns = turnsOf(p) + 1;
   p.week = Math.floor(p.turns * 52 / totalTurns(p) + 1e-9);
   const afterStage = stageOf(p.week);
-  const out = { result, slot: i, stageUp: beforeStage.id !== afterStage.id ? afterStage : null, event: null, contest: null, ending: null };
+  out.stageUp = beforeStage.id !== afterStage.id ? afterStage : null;
   if (out.stageUp) S.coins += 200;
   const season = seasonOf(p.week), si = stageIndex(p.week);
   if (si >= 1 && p.week % 13 === 12 && S.contest.lastSeason !== p.week) out.contest = CONTESTS.find(c => c.season === season);
@@ -170,7 +197,7 @@ export function runSlot(S, actId, now = new Date()) {
 // finish a day (three slots) = one game week (old flow, kept for older saves)
 export function runDay(S) {
   const p = S.pet;
-  const results = S.day.slots.map(id => runAct(S, ACTS.find(a => a.id === id)));
+  const results = S.day.slots.map(id => runAct(S, ACTS.find(a => a.id === id), 1, true));
   const beforeStage = stageOf(p.week);
   p.turns = turnsOf(p) + 1;
   p.week = Math.floor(p.turns * 52 / totalTurns(p) + 1e-9);

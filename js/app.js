@@ -242,35 +242,52 @@ function doCare(id, el) {
   persist();
 }
 
-// day schedule: four slots that follow the real clock, one activity per slot
+// day schedule: four slots that follow the real clock. The first activity of each slot is free;
+// more activities in the same slot use 몽글, a cloud gauge that fills back up over time.
 const hh = h => `${h}시`;
+const CLOUD = 'M7 21a6 6 0 0 1-.6-12A8 8 0 0 1 21.6 6.5 6.5 6.5 0 1 1 25 21Z';
+function mongleHtml(v, small) {
+  const cells = Array.from({ length: 5 }, (_, i) => {
+    const f = Math.max(0, Math.min(1, (v - i * 20) / 20));
+    return `<svg viewBox="0 0 32 24" class="mgc"><defs><clipPath id="mgk${small ? 's' : ''}${i}"><path d="${CLOUD}"/></clipPath></defs><path d="${CLOUD}" class="mg-bg"/><rect x="0" y="${24 - 24 * f}" width="32" height="24" class="mg-fill" clip-path="url(#mgk${small ? 's' : ''}${i})"/><path d="${CLOUD}" class="mg-line"/></svg>`;
+  }).join('');
+  return `<div class="mongle ${small ? 'sm' : ''}"><b>몽글</b><span class="mgcells">${cells}</span><em>${v}/${sim.MONGLE.max}</em></div>`;
+}
 function dayHtml() {
   const p = G.pet, acts = sim.actsFor(G), sc = sim.schedToday(p), cur = sim.slotNow();
   const kinds = ['돌봄', '교실', '활동', '쉬기', '아르바이트'];
   const fx = a => Object.entries(a.fx).map(([k, v]) => `${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}`).join(' · ') + (a.stress ? ` · 스트레스 ${a.stress > 0 ? '+' : ''}${a.stress}` : '');
   const slotCard = (sl, i) => {
     const done = sc.done[i] && ACTS.find(x => x.id === sc.done[i]);
-    const state = done ? esc(done.name) : i === cur ? '지금 할 수 있어요' : (i < cur && new Date().getHours() >= 6) ? '지나갔어요' : `${hh(sl.from)}부터`;
-    return `<div class="slot ${i === cur && !done ? 'sel' : ''} ${done ? 'done' : ''}"><b>${sl.name}</b><small>${hh(sl.from)}~${hh(sl.to)}</small>${state}</div>`;
+    const more = sc.extra[i].length ? ` +${sc.extra[i].length}` : '';
+    const state = done ? esc(done.name) + more : i === cur ? '지금 할 수 있어요' : (i < cur && new Date().getHours() >= 6) ? '지나갔어요' : `${hh(sl.from)}부터`;
+    return `<div class="slot ${i === cur ? 'sel' : ''} ${done ? 'done' : ''}"><b>${sl.name}</b><small>${hh(sl.from)}~${hh(sl.to)}</small>${state}</div>`;
   };
-  const open = !sc.done[cur];
-  const night = cur === 3;
+  const free = !sc.done[cur], night = cur === 3, mg = sim.mongleNow(p);
   const list = acts.filter(a => !night || ['쉬기', '돌봄'].includes(a.kind));
-  return `<p class="label">하루 일과는 진짜 시간에 맞춰 한 칸씩 해요. ${open ? `지금은 <b>${sim.SLOTS[cur].name}</b> 시간, 아래에서 할 일을 누르면 바로 해요.` : `${sim.SLOTS[cur].name} 일과는 끝났어요. 다음은 ${sim.SLOTS[(cur + 1) % 4].name}(${hh(sim.SLOTS[(cur + 1) % 4].from)})에 열려요.`}</p>
+  const tag = a => {
+    if (free) return `<em class="free">무료</em>`;
+    const c = sim.mongleCost(a);
+    return c <= mg ? `<em class="mg">☁ ${c}</em>` : `<em class="mg short">☁ ${c} · ${sim.mongleWait(p, c)}분 뒤</em>`;
+  };
+  const earn = a => a.earn ? ` · 코인 +${a.earn[0]}~${a.earn[1]}` : '';
+  return `<p class="label">${free ? `지금은 <b>${sim.SLOTS[cur].name}</b> 시간이에요. 첫 활동은 무료예요.` : `${sim.SLOTS[cur].name} 첫 활동을 했어요. 몽글이 있으면 더 할 수 있어요.`}</p>
+  ${mongleHtml(mg)}
   <div class="slots s4">${sim.SLOTS.map(slotCard).join('')}</div>
-  <p class="label">스트레스 ${Math.round(p.hidden.stress)} · 코인 ${won(G.coins)}${night ? ' · 밤에는 쉬는 일만 할 수 있어요' : ''}</p>
-  ${open ? kinds.map(k => { const l = list.filter(a => a.kind === k); if (!l.length) return ''; return `<p class="label">${k}</p>` + l.map(a => `<button class="act" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc(fx(a) || '푹 쉬어요')}</span><em class="${a.cost ? 'cost' : ''}">${a.cost ? '−' + a.cost : a.earn ? '+' + a.earn[0] + '~' + a.earn[1] : '무료'}</em></button>`).join(''); }).join('') : ''}`;
+  <p class="label">스트레스 ${Math.round(p.hidden.stress)} · 몽글은 1시간에 ${sim.MONGLE.perHour}씩, 밤에는 더 빨리 차요 · 같은 활동을 또 하면 효과가 줄어요${night ? ' · 밤에는 쉬는 일만 할 수 있어요' : ''}</p>
+  ${kinds.map(k => { const l = list.filter(a => a.kind === k); if (!l.length) return ''; return `<p class="label">${k}</p>` + l.map(a => `<button class="act ${!free && sim.mongleCost(a) > mg ? 'off' : ''}" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc((fx(a) || '푹 쉬어요') + earn(a))}</span>${tag(a)}</button>`).join(''); }).join('')}`;
 }
 async function runSlotUI(actId, el) {
   const out = sim.runSlot(G, actId);
-  if (!out) { showTip('⏰', '이 시간대 일과는 이미 했어요. 다음 시간대에 다시 와요', null, '', 5000); renderSheet(); return; }
-  if (out.need) { noMoney(out.need, el); return; }
+  if (!out) { showTip('🌙', '밤에는 쉬기와 돌봄만 할 수 있어요', null, '', 4000); renderSheet(); return; }
+  if (out.short) { W.buzz([10, 30, 10]); el?.classList.add('shake'); setTimeout(() => el?.classList.remove('shake'), 400); showTip('☁', `몽글이 ${out.short} 모자라요. ${out.wait}분쯤 뒤면 차요`, null, '', 4000); return; }
   closeSheet();
   persist(true);
   const r = out.result;
   W.trick(r.act.scene === 'walk' ? 'sniff' : r.act.scene === 'sleep' ? 'yawn' : r.act.scene, 2.5);
   if (r.coins) coinFx(r.coins);
-  await modal(`<h3>${sim.SLOTS[out.slot].name} · ${esc(r.act.name)}</h3><p>${esc(r.line)}</p><div class="gains">${Object.entries(r.gains).map(([k, v]) => `<span class="${v < 0 ? 'minus' : ''}">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : ''}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}</div>`, [['좋아요', 1]]);
+  const head = `${sim.SLOTS[out.slot].name} · ${esc(r.act.name)}${out.first ? ' <small class="free">무료</small>' : ''}`;
+  await modal(`<h3>${head}</h3><p>${esc(r.line)}</p><div class="gains">${Object.entries(r.gains).map(([k, v]) => `<span class="${v < 0 ? 'minus' : ''}">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : ''}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}${out.cost ? `<span class="minus">몽글 −${out.cost}</span>` : ''}</div>${mongleHtml(out.mongle, true)}`, [['좋아요', 1]]);
   showCoins(); W.rebuildPet(); hud();
   if (out.stageUp) { W.say('쑥 자랐어요!'); await modal(`<h3>${esc(josa(G.pet.name, '이', '가'))} ${josa(out.stageUp.name, '이', '가')} 됐어요!</h3><p>몸이 자라고 할 수 있는 일이 늘었어요. 성장 축하 코인 +200</p>`, [['좋아요', 1]]); G.pet.firstPhotos[out.stageUp.id] = Date.now(); }
   if (out.event) await runEvent(out.event);
@@ -278,7 +295,9 @@ async function runSlotUI(actId, el) {
   if (out.ending) await showEnding(out.ending);
   hud(); persist(true); nudgeGuide();
   const nx = sim.SLOTS[(out.slot + 1) % 4];
-  setTimeout(() => showTip('⏰', `다음 일과는 ${nx.name}(${hh(nx.from)})에 열려요`, null, '', 5000), 600);
+  const cheap = sim.actsFor(G).filter(a => out.slot !== 3 || ['쉬기', '돌봄'].includes(a.kind)).some(a => sim.mongleCost(a) <= out.mongle);
+  if (out.first && !G.firsts.mongle) { G.firsts.mongle = Date.now(); persist(); setTimeout(() => showTip('☁', `더 놀고 싶으면 몽글을 써서 더 할 수 있어요. 몽글은 시간이 지나면 다시 차요`, () => openSheet('day'), '하루 일과', 8000), 600); }
+  else setTimeout(() => showTip('☁', cheap ? `몽글 ${out.mongle} 남았어요. 지금 더 할 수 있어요` : `몽글을 다 썼어요. 다음 일과는 ${nx.name}(${hh(nx.from)})`, cheap ? () => openSheet('day') : null, cheap ? '하루 일과' : '', 5000), 600);
 }
 async function runEvent(e) {
   const pick = await modal(`<h3>${SEASONS[seasonOf(G.pet.week)]}의 일</h3><p>${esc(e.text)}</p>`, e.choices.map((c, i) => [c[0], i]));
@@ -732,6 +751,7 @@ function pickAsk() {
   if (sleeping) return null;
   const extra = [];
   if (!sim.schedToday(p).done[sim.slotNow()]) extra.push([`${sim.SLOTS[sim.slotNow()].name}엔 뭐 하고 놀아요?`, () => openSheet('day')]);
+  else if (sim.slotNow() !== 3 && sim.mongleNow(p) >= 60) extra.push(['몽글이 가득해요! 더 놀아요', () => openSheet('day')]);
   if (G.day.missions.includes('photo') && !G.day.done.includes('photo')) extra.push(['사진 찍어 주세요!', () => W.takePhoto()]);
   if (!nb && G.day.missions.includes('train') && !G.day.done.includes('train')) extra.push(['새 재주 배우고 싶어요', () => doCare('train')]);
   if (!nb && G.day.missions.includes('brush') && !G.day.done.includes('brush')) extra.push(['빗질해 주세요', () => doCare('brush')]);
@@ -808,7 +828,7 @@ setInterval(tipTick, 5000);
 function sheetTip(name) {
   const t = {
     care: ['🍼', '누르면 바로 해 줘요. 회색 버튼은 눌러 보면 언제부터 되는지 알려 줘요'],
-    day: ['☀', '일과는 진짜 시간대(아침·점심·저녁·밤)마다 한 번씩. 지금 할 일을 누르면 바로 해요'],
+    day: ['☀', '아침·점심·저녁·밤마다 첫 활동은 무료예요. 더 하고 싶으면 몽글을 써요'],
     deco: ['🪑', '가구를 사면 방에 놓여요. 방의 가구를 누르면 돌리기 버튼이 뜨고, 끌면 옮겨져요'],
     shop: ['🛒', '마트 물건은 가방에 들어가고, 돌보기에서 써요'],
     more: ['📖', '상태에서 능력치와 성격을, 도감에서 모은 엔딩을 볼 수 있어요']
@@ -830,7 +850,7 @@ function howTo() {
     <div><b>✦</b><span>몸을 톡톡톡 세 번 누르면 배를 보여 줘요 (아기부터)</span></div>
     <div><b>↔</b><span>빈 곳을 끌면 방을 돌려 보고, 두 손가락으로 확대·축소해요</span></div>
     <div><b>🍼</b><span>돌보기: 밥·물·목욕·빗질·공놀이. 목욕과 빗질은 아이를 문질러요</span></div>
-    <div><b>☀</b><span>하루 일과: 아침·점심·저녁·밤, 진짜 그 시간에만 한 번씩 할 수 있어요. 할 때마다 조금씩 자라요 (키우기 모드에 따라 4·8·12주 뒤 1살)</span></div>
+    <div><b>☀</b><span>하루 일과: 아침·점심·저녁·밤, 진짜 그 시간에 해요. 시간대마다 첫 활동은 무료이고 이때 조금씩 자라요. 더 하고 싶으면 몽글(구름 게이지)을 쓰고, 몽글은 시간이 지나면 다시 차요. 같은 활동을 또 하면 효과가 줄어요 (키우기 모드에 따라 4·8·12주 뒤 1살)</span></div>
     <div><b>●</b><span>코인: 미션·아르바이트·대회로 모아서 가구·옷을 사요</span></div>
     <div><b>?</b><span>오른쪽 위 "할 일"에 지금 할 수 있는 일이 늘 떠 있어요</span></div></div>`, [['알겠어요', 1]]);
 }

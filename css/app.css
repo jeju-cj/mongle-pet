@@ -222,3 +222,19 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-o
 .savedbadge{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;background:#ffffffb3;border-radius:inherit;animation:pop .35s cubic-bezier(.3,1.6,.5,1)}
 .savedbadge b{width:64px;height:64px;border-radius:50%;background:var(--mint);color:#fff;display:grid;place-items:center;font-size:34px;font-weight:400;box-shadow:0 6px 18px #0003}
 .savedbadge span{font-size:16px;color:var(--ink)}
+
+/* 몽글 gauge: five little clouds that fill up */
+.mongle{display:flex;align-items:center;gap:8px;margin:6px 0 10px;padding:8px 12px;border-radius:16px;background:linear-gradient(180deg,#f3f8ff,#e9f1ff)}
+.mongle b{font-size:13px;color:#5b6fa8}
+.mongle em{margin-left:auto;font-style:normal;font-size:12px;color:#7d8bb5;font-weight:700}
+.mgcells{display:flex;gap:4px}
+.mgc{width:30px;height:22px}
+.mongle.sm{margin:10px 0 0;padding:6px 10px}.mongle.sm .mgc{width:24px;height:18px}
+.mg-bg{fill:#fff}.mg-line{fill:none;stroke:#b9c8ee;stroke-width:1.6}
+.mg-fill{fill:#9fc3ff;transition:y .5s}
+.act em.free,small.free{background:#e7f8ee;color:#2f9a62;border-radius:9px;padding:2px 7px;font-style:normal;font-size:12px}
+.act em.mg{background:#eef3ff;color:#5b6fa8;border-radius:9px;padding:2px 7px;font-style:normal;font-size:12px;white-space:nowrap}
+.act em.mg.short{background:#f4f4f6;color:#a3a3ad}
+.act.off{opacity:.55}
+.act.shake{animation:mgshake .35s}
+@keyframes mgshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
