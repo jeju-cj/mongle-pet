@@ -192,6 +192,13 @@ function blocked(x, z, pad = 0.3) {
   }
   return false;
 }
+// a free spot the player can actually see (not hidden behind the bottom buttons or off the edge)
+const _pv = new THREE.Vector3();
+function inView(x, z) { _pv.set(x, 0.1, z).project(camera); return Math.abs(_pv.x) < 0.82 && _pv.y > -0.45 && _pv.y < 0.75; }
+function viewSpot(tries = 60) {
+  for (let i = 0; i < tries; i++) { const s = freeSpot(1); if (s.x !== 0.3 || s.z !== 0.8) { if (inView(s.x, s.z)) return s; } }
+  return { x: 0, z: -0.3 };
+}
 function freeSpot(tries = 30) {
   for (let i = 0; i < tries; i++) {
     const x = (Math.random() * 2 - 1) * H, z = lerp(-H * 0.6, H, Math.random());
@@ -967,6 +974,7 @@ function animatePet(dt, t, m) {
   if (tk === 'paw') { hx = -0.15; hz = 0.15; }
   if (tk === 'down') { hx = -0.05; }
   if (tk === 'sploot') { hx = 0.3; hz = 0.2; }
+  for (const g of marksG.children) if (g.userData.hop > 0) { g.userData.hop -= dt; if (g.userData.y0 === undefined) g.userData.y0 = g.position.y; g.position.y = g.userData.y0 + Math.abs(Math.sin(g.userData.hop * 9)) * 0.18 * Math.min(1, g.userData.hop); if (g.userData.hop <= 0) g.position.y = g.userData.y0; }
   let eat = 0;
   if (act) eat = updateAct(dt);
   if (eat) { hx = 0.8 * eat; hy = 0; }
@@ -1136,7 +1144,7 @@ function syncMarks() {
   while (marksG.children.length) marksG.remove(marksG.children[0]);
   if (place !== 'room') return;
   // anything left under furniture or outside a room that changed size is moved to where it can be seen and tapped
-  for (const m of [...G.marks.poop, ...G.marks.toys]) if (!m.toilet && blocked(m.x, m.z, 0.05)) { const f = freeSpot(); m.x = f.x; m.z = f.z; }
+  for (const m of [...G.marks.poop, ...G.marks.toys]) if (!m.toilet && (blocked(m.x, m.z, 0.05) || !inView(m.x, m.z))) { const f = viewSpot(); m.x = f.x; m.z = f.z; }
   for (const m of G.marks.poop) marksG.add(poopMesh(m));
   for (const m of G.marks.prints) marksG.add(printMesh(m));
   for (const m of G.marks.toys) marksG.add(toyMesh(m));
@@ -1167,7 +1175,7 @@ export function potty() {
   if (!pet || act || mode !== 'care' || place !== 'room' || G.marks.poop.length >= 4) return false;
   const P = pet, drop = () => {
     const b = { x: P.root.position.x - Math.sin(P.root.rotation.y) * 0.38 * P.scale, z: P.root.position.z - Math.cos(P.root.rotation.y) * 0.38 * P.scale };
-    const spot = toiletSpot() || (blocked(b.x, b.z, 0.05) ? freeSpot() : b);
+    const spot = toiletSpot() || (blocked(b.x, b.z, 0.05) || !inView(b.x, b.z) ? viewSpot() : b);
     G.marks.poop.push(spot); syncMarks(); persist(); sfx.pop();
     say(P.cat ? '시원하다냥' : '휴~ 시원해', 1800); H0.onPotty?.();
   };
@@ -1176,8 +1184,15 @@ export function potty() {
   goTo(f.x, f.z, () => { ai.mode = 'sit'; ai.t = 2.2; say(tl ? (tl.userData.item.type === 'litter' ? '사각사각…' : '패드 위에서 끙…') : '끙…', 1500); setTimeout(drop, 1500); }, 0.8);
   return true;
 }
+// make the marks hop and sparkle so the player sees where they are
+export function showMarks() {
+  syncMarks();
+  marksG.children.forEach((g, i) => { g.userData.hop = 1 + i * 0.15; burst(g.position.clone().add(new THREE.Vector3(0, 0.25, 0)), starTex, 4, 0.5, 0.12); });
+  return marksG.children.length;
+}
+export function poopCount() { return place === 'room' ? G.marks.poop.length : 0; }
 export function addPoops(n) {
-  for (let i = 0; i < n && G.marks.poop.length < 4; i++) { const t = toiletSpot(), s = t || freeSpot(); G.marks.poop.push(t ? { x: s.x, z: s.z, toilet: t.toilet } : { x: s.x, z: s.z }); }
+  for (let i = 0; i < n && G.marks.poop.length < 4; i++) { const t = toiletSpot(), s = t || viewSpot(); G.marks.poop.push(t ? { x: s.x, z: s.z, toilet: t.toilet } : { x: s.x, z: s.z }); }
   syncMarks(); persist();
 }
 function addPrints() {
@@ -1187,7 +1202,7 @@ function addPrints() {
 }
 export function scatterToy() {
   if (G.marks.toys.length >= 3) return;
-  const s = freeSpot(); G.marks.toys.push({ x: s.x, z: s.z, c: Math.floor(Math.random() * 3) }); syncMarks(); persist();
+  const s = viewSpot(); G.marks.toys.push({ x: s.x, z: s.z, c: Math.floor(Math.random() * 3) }); syncMarks(); persist();
 }
 function hitMark() {
   const h = ray.intersectObjects(marksG.children, true)[0];

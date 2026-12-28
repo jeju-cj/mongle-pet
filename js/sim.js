@@ -108,7 +108,7 @@ export function newDay(S) {
 const NEWBORN_CANT = ['train', 'brush', 'play', 'water', 'yard'];
 function missionPool(S) {
   const nb = S.pet && stageIndex(S.pet.week) === 0;
-  return MISSIONS.map(m => m[0]).filter(m => (S.yardOwned || m !== 'yard') && !(nb && NEWBORN_CANT.includes(m)));
+  return MISSIONS.map(m => m[0]).filter(m => m !== 'clean' && (S.yardOwned || m !== 'yard') && !(nb && NEWBORN_CANT.includes(m)));
 }
 // swap out today's missions the pet can't do yet (e.g. a newborn can't train)
 export function fixMissions(S) {
