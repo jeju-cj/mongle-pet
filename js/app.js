@@ -91,6 +91,59 @@ function hudMongle() {
   b.innerHTML = `<svg viewBox="0 0 64 40"><defs><clipPath id="mgh-k"><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z"/></clipPath></defs><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z" class="mgh-bg"/><rect x="0" y="${y.toFixed(1)}" width="64" height="40" class="mgh-fill" clip-path="url(#mgh-k)"/><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z" class="mgh-line"/><text x="32" y="28" text-anchor="middle">${v}</text></svg><small>몽글</small>`;
   b.classList.toggle('full', v >= sim.MONGLE.max);
 }
+// ---------- 놀이터: mini-games from 협재오락실, starring our own pet (mini/index.html in a full-screen frame) ----------
+const MINI_COST = 10, MINI_CAP = 400, MINI_GAME_CAP = 150;
+const MINIS = [
+  { id: 'treat', name: '간식 받기', sub: '떨어지는 간식 받기', icon: '🍪', c: '#ff9a6b' },
+  { id: 'bread', name: '붕어빵 가게', sub: '아이가 사장님', icon: '🐟', c: '#d9893a' },
+  { id: 'race', name: '귤 레이싱', sub: '달려서 동전 줍기', icon: '🏃', c: '#e8433a' },
+  { id: 'sky', name: '귤 비행대', sub: '날면서 점수 모으기', icon: '✈', c: '#1d7fa6' }
+];
+let miniEl = null, miniSprites = null, miniSpritesKey = '';
+function miniCoins(g, win, r) { // how many game coins one round is worth (normal level, before the daily limit)
+  let c = 0;
+  if (g === 'bread') c = r.money / 500 + (win ? 20 : 0);
+  else if (g === 'race') c = r.coins * 5 + (r.fin ? 10 : 0) + (win ? 25 : 0);
+  else if (g === 'sky') c = r.score / 2500;
+  else c = r.score / 20 + (win ? 20 : 0);
+  return Math.max(0, Math.min(MINI_GAME_CAP, Math.round(c || 0)));
+}
+function petSpriteSet(p, wear) {
+  try { return petSprites(p.sp, p.breed, { coat: p.coat, eye: p.eye, g: Math.max(0.3, Math.min(1, 0.3 + p.week / 74)), weight: p.hidden.weight, outfit: wear || {} }); } catch (e) { return null; }
+}
+function openMini(id) {
+  const p = G.pet;
+  if (stageOf(p.week).id === 'newborn') { showTip('💤', `갓난아기는 아직 놀이터에 못 가요. 일과를 ${toStage()}번 더 하면 갈 수 있어요`, () => openSheet('day'), '하루 일과', 5000); return; }
+  closeSheet();
+  const key = [p.id, p.week, p.breed, p.coat, JSON.stringify(G.wardrobe.wearing)].join('|');
+  if (miniSpritesKey !== key) { miniSprites = petSpriteSet(p, G.wardrobe.wearing); miniSpritesKey = key; }
+  miniEl = document.createElement('div'); miniEl.className = 'mini-wrap';
+  miniEl.innerHTML = `<iframe src="mini/index.html?g=${id}&v=${BUILD}" title="미니게임" allow="autoplay"></iframe>`;
+  document.body.appendChild(miniEl);
+  W.setPaused?.(true);
+}
+function closeMini() { if (!miniEl) return; miniEl.remove(); miniEl = null; W.setPaused?.(false); hud(); persist(true); }
+function miniPost(m) { miniEl?.querySelector('iframe')?.contentWindow?.postMessage({ mongleParent: 1, ...m }, location.origin); }
+function miniPayLine() { const left = Math.max(0, MINI_CAP - (G.day.minigame || 0)); return `한 판에 몽글 ${MINI_COST} (지금 ${sim.mongleNow(G.pet)}) · 오늘 받을 수 있는 코인 ${left}`; }
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !e.data?.mongleMini || !miniEl) return;
+  const d = e.data, p = G.pet;
+  if (d.t === 'ready') {
+    const o = G.others.find(x => x && stageOf(x.week).id !== 'newborn');
+    miniPost({ t: 'init', sprites: miniSprites, name: p.name, cat: p.sp === 'cat', rival: o ? petSpriteSet(o) : null, rivalName: o ? o.name : '귤이', pay: miniPayLine() });
+  } else if (d.t === 'ask') {
+    const mg = sim.mongleNow(p);
+    if (mg < MINI_COST) { miniPost({ t: 'deny', why: `몽글이 ${MINI_COST - mg} 모자라요. ${sim.mongleWait(p, MINI_COST)}분쯤 뒤면 차요` }); return; }
+    p.mongle.v -= MINI_COST; persist(); miniPost({ t: 'start' });
+  } else if (d.t === 'done') {
+    const raw = d.raw || {}, want = miniCoins(d.g, !!d.win, raw), left = Math.max(0, MINI_CAP - (G.day.minigame || 0)), got = Math.min(want, left);
+    G.coins += got; G.day.minigame = (G.day.minigame || 0) + got;
+    p.needs.bored = Math.min(100, p.needs.bored + 25); p.hidden.bond = Math.min(100, p.hidden.bond + 1); p.hidden.stress = Math.max(0, p.hidden.stress - 3);
+    persist(true); showCoins();
+    const leftNow = Math.max(0, MINI_CAP - G.day.minigame);
+    miniPost({ t: 'paid', coins: got, note: got < want ? `오늘 놀이터 코인을 다 받았어요. 내일 또 받아요` : `오늘 더 받을 수 있는 코인 ${leftNow} · 몽글 ${sim.mongleNow(p)}` });
+  } else if (d.t === 'close') closeMini();
+});
 // attendance stamp card (7 days)
 async function attendCard(nd) {
   coinFx(nd.gift); W.buzz([10, 30, 20]);
@@ -218,6 +271,8 @@ function careHtml() {
     ${t('cuddle', '토닥토닥', '')}
     ${t('walkbtn', '마당 나가기', G.yardOwned ? '' : '마당이 필요해요')}
   </div>
+  <p class="label">놀이터 · 한 판에 몽글 ${MINI_COST} · 오늘 받을 코인 ${Math.max(0, MINI_CAP - (G.day.minigame || 0))}/${MINI_CAP}</p>
+  <div class="minis">${MINIS.map(m => `<button class="mg-g ${nb ? 'off' : ''}" data-mini="${m.id}" style="--c:${m.c}"><i>${m.icon}</i><b>${m.name}</b><small>${m.sub}</small></button>`).join('')}</div>
   <p class="label">오늘 미션</p>
   <div class="chips">${G.day.missions.map(m => `<button data-mission="${m}" class="${G.day.done.includes(m) ? 'on' : ''}">${esc(MISSIONS.find(x => x[0] === m)[1])}<small>${G.day.done.includes(m) ? '완료' : '+20 · 누르면 시작'}</small></button>`).join('')}</div>
   <p class="label">방 바닥의 똥·발자국·장난감은 톡 누르면 치워져요.</p>`;
@@ -525,6 +580,7 @@ async function designActions(id) {
 }
 function bindSheet(body) {
   body.querySelectorAll('[data-care]').forEach(b => b.onclick = () => doCare(b.dataset.care, b));
+  body.querySelectorAll('[data-mini]').forEach(b => b.onclick = () => { W.buzz(10); openMini(b.dataset.mini); });
   body.querySelectorAll('[data-mission]').forEach(b => b.onclick = () => { W.buzz(6); startMission(b.dataset.mission); });
   body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { W.buzz(8); runSlotUI(b.dataset.act, b); });
   body.querySelectorAll('[data-gear]').forEach(b => b.onclick = () => {
@@ -985,6 +1041,7 @@ async function fetchWeather() {
 window.monglePetWeather = () => fetchWeather();
 // Android back button: close what is open first
 window.__appBack = () => {
+  if (miniEl) { const w = miniEl.querySelector('iframe')?.contentWindow; if (w?.__miniBack) w.__miniBack(); else closeMini(); return true; }
   if (!$('modal').hidden) { if ($('modal-card').querySelector('#ph-close')) $('modal').hidden = true; return true; }
   if (gestureOn) { gestureOn = false; $('gesture').hidden = true; return true; }
   if (sheetName) { closeSheet(); return true; }
@@ -1129,7 +1186,7 @@ async function checkUpdate() {
     location.reload();
   } catch (e) { /* offline or not reachable: keep playing */ }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheetName && $('modal').hidden) checkUpdate(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheetName && !miniEl && $('modal').hidden) checkUpdate(); });
 setTimeout(checkUpdate, 4000);
 window.addEventListener('pagehide', () => { if (G.pet) G.pet.lastSeen = Date.now(); persist(true); });
 setTimeout(() => {

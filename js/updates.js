@@ -1,7 +1,12 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '0.8.4';
+export const BUILD = '0.9.0';
 export const NOTES = {
+  '0.9.0': [
+    '미니게임 추가 : 놀이터 (돌보기 메뉴 아래) - 간식 받기, 붕어빵 가게, 귤 레이싱, 귤 비행대',
+    '미니게임 : 우리 아이가 주인공이에요. 한 판에 몽글 10, 점수만큼 코인 (하루 400까지)',
+    '코인 : 출석 도장판, 동전 줍기, 아르바이트 보상 올림'
+  ],
   '0.8.4': [
     '코인 : 출석 도장판 (연속으로 올수록 늘고, 7일째 큰 선물)',
     '코인 : 아이가 놀다가 동전을 찾아와요. 톡 눌러 주워요 (하루 6번, 가끔 반짝 동전 50)',

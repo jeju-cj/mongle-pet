@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>몽글펫 미니게임</title>
+<link rel="stylesheet" href="mini.css">
+</head><body>
+<div id="stage"><canvas id="cv"></canvas>
+  <button id="quit" class="quit" aria-label="그만하기">✕</button>
+  <div id="intro" class="card on"><div class="box">
+    <h1 id="inName">미니게임</h1><p id="inSub" class="sub"></p>
+    <p id="inHelp" class="help"></p>
+    <p id="inPay" class="pay"></p>
+    <div class="row"><button id="inGo" class="go">시작!</button><button id="inBack" class="ghost">돌아가기</button></div>
+  </div></div>
+  <div id="result" class="card"><div class="box">
+    <h1 id="resTitle"></h1><p id="resSub" class="sub"></p>
+    <div id="resCoins" class="coins"></div>
+    <div class="row"><button id="resAgain" class="go">한 판 더</button><button id="resHome" class="ghost">방으로</button></div>
+  </div></div>
+</div>
+<script src="util.js"></script>
+<script src="pix.js"></script>
+<script src="music.js"></script>
+<script src="input.js"></script>
+<script src="games/bread.js"></script>
+<script src="games/race.js"></script>
+<script src="games/sky.js"></script>
+<script src="games/treat.js"></script>
+<script src="mini.js"></script>
+</body></html>

@@ -299,3 +299,12 @@ ul.upd b{color:#e8835a}
 .stamps .st.now{animation:gswin .6s .2s both;border-color:#ff9f7a;box-shadow:0 0 0 3px #ffd9c7}
 .stamps .st.now em{position:absolute;top:-8px;right:-4px;font-style:normal;font-size:11px;font-weight:800;background:#ff7f60;color:#fff;border-radius:9px;padding:1px 6px}
 .stamps .st.big{grid-column:span 1;background:linear-gradient(180deg,#fff6d6,#ffe9a8);border-color:#ffd34d}
+
+/* 놀이터 (mini-games) */
+.minis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:6px}
+.mg-g{display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 2px;border-radius:16px;border:0;background:linear-gradient(180deg,#fff,#fff3ea);box-shadow:0 3px 0 color-mix(in srgb,var(--c) 55%,#fff),inset 0 0 0 1.5px color-mix(in srgb,var(--c) 30%,#fff);transition:transform .06s}
+.mg-g i{font-style:normal;font-size:24px;line-height:1.2}.mg-g b{font-size:13px}.mg-g small{font-size:10px;color:#8a7a6e;text-align:center;line-height:1.2}
+.mg-g:active{transform:translateY(3px);box-shadow:0 0 0 color-mix(in srgb,var(--c) 55%,#fff)}
+.mg-g.off{opacity:.5}
+.mini-wrap{position:fixed;inset:0;z-index:100;background:#14182e}
+.mini-wrap iframe{width:100%;height:100%;border:0;display:block}

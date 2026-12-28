@@ -885,10 +885,13 @@ function tick() {
   if (shell?.userData.duck) { shell.userData.duck.position.y = 0.2 + Math.sin(wx.t * 2) * 0.02; shell.userData.duck.rotation.y = wx.t * 0.4; }
   updateCamera(dt);
   placeRotUi();
-  renderer.render(scene, camera);
+  if (!paused) renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
 
+// while a full-screen mini-game is open the room is hidden: skip drawing it (saves battery)
+let paused = false;
+export function setPaused(v) { paused = !!v; }
 function brain(dt) {
   if (mode === 'deco' && (ai.mode === 'walk' || ai.mode === 'trick') && !act) { ai.mode = 'idle'; ai.t = 2; ai.trick = null; }
   attendT = Math.max(0, attendT - dt);

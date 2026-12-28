@@ -18,7 +18,7 @@ jobs:
       - name: 인터넷 없을 때 쓸 게임 넣기
         run: |
           mkdir -p android/app/src/main/assets/www
-          cp -r index.html sw.js manifest.webmanifest icons css js android/app/src/main/assets/www/
+          cp -r index.html sw.js version.json manifest.webmanifest icons css js mini android/app/src/main/assets/www/
       - name: 서명 키 준비 (비밀 문구 SIGN_SEED로 늘 같은 키)
         env: { SIGN_SEED: '${{ secrets.SIGN_SEED }}' }
         run: |
