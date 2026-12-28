@@ -1,7 +1,12 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '0.9.1';
+export const BUILD = '0.9.2';
 export const NOTES = {
+  '0.9.2': [
+    '펫스타그램 : 오른쪽 위 펫스타 버튼을 누르면 떠 있는 창으로 열려요 (더보기에서는 처음 열 때만)',
+    '활동 추가 : 청소년·어른이 되면 새 활동이 열려요 (교실·나들이·아르바이트 17가지)',
+    '하루 일과 : 자랄수록 활동 효과가 커지고, 어려운 활동은 몽글을 더 써요'
+  ],
   '0.9.0': [
     '미니게임 추가 : 놀이터 (돌보기 메뉴 아래) - 간식 받기, 붕어빵 가게, 귤 레이싱, 귤 비행대',
     '미니게임 : 우리 아이가 주인공이에요. 한 판에 몽글 10, 점수만큼 코인 (하루 400까지)',

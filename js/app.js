@@ -3,7 +3,7 @@ import { load, save, newPet, exportBackup, importBackup, wipe, today } from './s
 import { BREEDS, EYES, WEAR } from './model.js';
 import { WALLS, FLOORS, CATALOG } from './room.js';
 import { BUILD, NOTES } from './updates.js';
-import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, ageText, SEASONS, seasonOf, josa } from './data.js';
+import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, STAGE_WEEKS, ageText, SEASONS, seasonOf, josa } from './data.js';
 import * as sim from './sim.js';
 import * as W from './world.js';
 import { portrait, petSprites, facePortrait } from './sprites.js';
@@ -95,7 +95,20 @@ function hudStar() {
   const news = (G.sns.offers || []).some(o => !o.done && !o.seen);
   $('star-dot').hidden = !news;
 }
-$('star-btn').onclick = () => { W.buzz(10); W.audio(); const b = $('star-btn'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); (G.sns.offers || []).forEach(o => { o.seen = true; }); moreTab = 'sns'; openSheet('more'); hudStar(); };
+$('star-btn').onclick = () => { W.buzz(10); W.audio(); const b = $('star-btn'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); openStar(); };
+// the 펫스타그램 popup
+let starOpen = false;
+function openStar() {
+  if (!G.sns?.on) { moreTab = 'sns'; openSheet('more'); return; }
+  closeSheet(); if (questOpen) toggleQuest(false);
+  (G.sns.offers || []).forEach(o => { o.seen = true; });
+  starOpen = true; $('starpop').hidden = false; renderStar(); hudStar();
+}
+function renderStar() { if (!starOpen) return; const b = $('sp-body'); b.innerHTML = snsHtml(); bindSheet(b); }
+function closeStar() { starOpen = false; $('starpop').hidden = true; $('sp-card').style.transform = ''; }
+$('sp-x').onclick = () => { W.buzz(6); closeStar(); };
+$('starpop').addEventListener('click', e => { if (e.target.id === 'starpop') closeStar(); });
+function refreshSns() { if (sheetName === 'more' && moreTab === 'sns') renderSheet(); renderStar(); }
 // 몽글 at the top middle: one cloud that fills up, the number inside it
 function hudMongle() {
   const b = $('hud-mongle'); if (!b || !G.pet) return;
@@ -369,7 +382,13 @@ async function runSlotUI(actId, el) {
   const head = `${sim.SLOTS[out.slot].name} · ${esc(r.act.name)}${out.first ? ' <small class="free">무료</small>' : ''}`;
   await modal(`<h3>${head}</h3><p>${esc(r.line)}</p><div class="gains">${Object.entries(r.gains).map(([k, v]) => `<span class="${v < 0 ? 'minus' : ''}">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : ''}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}${out.cost ? `<span class="minus">몽글 −${out.cost}</span>` : ''}</div>${mongleHtml(out.mongle, true)}`, [['좋아요', 1]]);
   showCoins(); W.rebuildPet(); hud();
-  if (out.stageUp) { W.say('쑥 자랐어요!'); await modal(`<h3>${esc(josa(G.pet.name, '이', '가'))} ${josa(out.stageUp.name, '이', '가')} 됐어요!</h3><p>몸이 자라고 할 수 있는 일이 늘었어요. 성장 축하 코인 +200</p>`, [['좋아요', 1]]); G.pet.firstPhotos[out.stageUp.id] = Date.now(); }
+  if (out.stageUp) {
+    W.say('쑥 자랐어요!');
+    const si = STAGE_WEEKS.findIndex(x => x.id === out.stageUp.id), fresh = sim.actsFor(G).filter(x => x.min === si);
+    await modal(`<h3>${esc(josa(G.pet.name, '이', '가'))} ${josa(out.stageUp.name, '이', '가')} 됐어요!</h3><p>몸이 자라고 할 수 있는 일이 늘었어요. 성장 축하 코인 +200</p>${fresh.length ? `<p class="label">새로 열린 활동</p><div class="gains">${fresh.map(x => `<span>${esc(x.name)}</span>`).join('')}</div>` : ''}`, [['좋아요', 1]]);
+    G.pet.firstPhotos[out.stageUp.id] = Date.now();
+    if (fresh.length) setTimeout(() => showTip('✨', `새 활동 ${fresh.length}개가 열렸어요: ${fresh.slice(0, 3).map(x => x.name).join(', ')}${fresh.length > 3 ? ' 외' : ''}`, () => openSheet('day'), '하루 일과', 8000), 1200);
+  }
   if (out.event) await runEvent(out.event);
   if (out.contest) await runContest(out.contest);
   if (out.ending) await showEnding(out.ending);
@@ -460,7 +479,8 @@ function shopHtml() {
 
 // more
 function moreHtml() {
-  const tabs = [['status', '상태'], ['sns', '펫스타그램'], ['album', '앨범'], ['dex', '도감'], ['settings', '설정']];
+  if (moreTab === 'sns' && G.sns?.on) moreTab = 'status'; // once open, 펫스타그램 lives behind the button at the top right
+  const tabs = [['status', '상태'], ...(G.sns?.on ? [] : [['sns', '펫스타그램 열기']]), ['album', '앨범'], ['dex', '도감'], ['settings', '설정']];
   const p = G.pet; let inner = '';
   if (moreTab === 'status') {
     const T = sim.totalTurns(p), done = sim.turnsOf(p), pct = Math.min(100, Math.round(done / T * 100));
@@ -534,14 +554,14 @@ async function snsPostFlow(offerId, url) {
   if (r.reward) { G.coins += r.reward; coinFx(r.reward); }
   persist(true);
   showTip('📱', r.reward ? `협찬 글을 올렸어요! +${won(r.reward)}코인. 좋아요는 몇 시간 동안 늘어나요` : '올렸어요! 좋아요와 팔로워는 몇 시간 동안 천천히 늘어나요', null, '', 6000);
-  if (sheetName === 'more') renderSheet();
+  refreshSns();
 }
 function snsTick() {
   if (!G.sns?.on) return;
   const r = SNS.update(G);
   if (r.coins) { G.coins += r.coins; coinFx(r.coins); }
-  if (r.offer) setTimeout(() => showTip('📦', `${r.offer.brand}에서 협찬 제안이 왔어요! (+${won(r.offer.reward)})`, () => { moreTab = 'sns'; openSheet('more'); }, '보기', 8000), 1500);
-  if (r.coins || r.newFollowers || r.offer) { persist(); if (sheetName === 'more' && moreTab === 'sns') renderSheet(); hud(); }
+  if (r.offer) setTimeout(() => showTip('📦', `${r.offer.brand}에서 협찬 제안이 왔어요! (+${won(r.offer.reward)})`, () => openStar(), '보기', 8000), 1500);
+  if (r.coins || r.newFollowers || r.offer) { persist(); refreshSns(); hud(); }
 }
 // ---------- 마이 디자인 ----------
 function designsHtml() {
@@ -614,7 +634,9 @@ function bindSheet(body) {
   const sm = body.querySelector('#sns-make'); if (sm) sm.onclick = async () => {
     const handle = (G.pet.name + '_jeju').replace(/\s/g, '');
     const r = await modal(`<h3>펫스타그램 계정 만들기</h3><p>@${esc(handle)} 이름으로 만들어요. 게임 안에서만 있는 SNS라 진짜 인터넷에는 올라가지 않아요.</p>`, [['만들기', 1], ['그만두기', 0]]);
-    if (!r) return; SNS.create(G, handle); persist(true); renderSheet(); hudStar(); showTip('📱', '계정이 생겼어요! 인증샷을 올려 팔로워를 모아 보세요', null, '', 6000);
+    if (!r) return; SNS.create(G, handle); persist(true); moreTab = 'status'; closeSheet(); hudStar();
+    const sb = $('star-btn'); sb.classList.remove('pop'); void sb.offsetWidth; sb.classList.add('pop'); W.buzz([10, 40, 10]);
+    showTip('📱', '계정이 생겼어요! 이제 오른쪽 위 펫스타 버튼으로 들어가요', () => openStar(), '열기', 7000);
   };
   const sp = body.querySelector('#sns-post'); if (sp) sp.onclick = () => snsPostFlow();
   body.querySelectorAll('[data-offer]').forEach(b => b.onclick = () => snsPostFlow(+b.dataset.offer));
@@ -774,6 +796,7 @@ $('mission-chip').onclick = () => { W.audio(); toggleQuest(); };
 // ---------- quest panel: what to do now, what you can do ----------
 let questOpen = false, questSeen = '';
 swipeAway($('quest'), ['up', 'left', 'right'], () => toggleQuest(false), () => $('quest').scrollTop < 2);
+swipeAway($('sp-card'), ['down'], () => closeStar(), () => $('sp-body').scrollTop < 2);
 function toggleQuest(force) {
   questOpen = force ?? !questOpen;
   $('quest').hidden = !questOpen; $('mission-chip').setAttribute('aria-expanded', questOpen);
@@ -1053,6 +1076,7 @@ async function fetchWeather() {
 window.monglePetWeather = () => fetchWeather();
 // Android back button: close what is open first
 window.__appBack = () => {
+  if (starOpen) { closeStar(); return true; }
   if (miniEl) { const w = miniEl.querySelector('iframe')?.contentWindow; if (w?.__miniBack) w.__miniBack(); else closeMini(); return true; }
   if (!$('modal').hidden) { if ($('modal-card').querySelector('#ph-close')) $('modal').hidden = true; return true; }
   if (gestureOn) { gestureOn = false; $('gesture').hidden = true; return true; }

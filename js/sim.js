@@ -25,7 +25,8 @@ export function schedToday(p) { const d = today(); if (!p.sched || p.sched.date 
 // 몽글 fills back up over real time (faster at night while the pet sleeps). activities never cost coins.
 export const MONGLE = { max: 100, perHour: 12, nightBoost: 1.5 };
 export const COST_BY_KIND = { 돌봄: 10, 쉬기: 5, 활동: 15, 교실: 20, 아르바이트: 30 };
-export function mongleCost(a, p) { if (a.mg !== undefined) return a.mg; return Math.max(0, (COST_BY_KIND[a.kind] ?? 15) + (a.min >= 2 && a.kind !== '쉬기' ? 5 : 0) + (a.min >= 4 ? 5 : 0) - (a.kind === '활동' && p?.gear?.includes('carrier') ? 5 : 0)); }
+// harder activities that open later cost more 몽글: +5 for each stage after 아기 (청소년 class 30, 어른 job 45)
+export function mongleCost(a, p) { if (a.mg !== undefined) return a.mg; return Math.max(0, (COST_BY_KIND[a.kind] ?? 15) + (a.kind !== '쉬기' ? 5 * Math.max(0, (a.min || 0) - 1) : 0) - (a.kind === '활동' && p?.gear?.includes('carrier') ? 5 : 0)); }
 function nightHours(from, to) { // hours between two times that fall in 22:00–06:00
   let h = 0; for (let t = from; t < to; t += 600000) { const hr = new Date(t).getHours(); if (hr >= 22 || hr < 6) h += Math.min(600000, to - t) / 3.6e6; }
   return h;
@@ -141,7 +142,8 @@ function runAct(S, a, power = 1, payCoins = false) {
   // success: high stress or a stubborn mood can make a class go badly
   const fail = a.kind !== '쉬기' && a.kind !== '돌봄' && Math.random() < 0.08 + Math.max(0, stress - 60) / 100 + p.traits.stubborn * 0.06;
   r.ok = !fail;
-  const mult = (fail ? 0.4 : (1 + (p.hidden.bond / 200))) * Math.min(1.5, 168 / totalTurns(p)) * power; // longer modes: smaller steps, same end
+  const grown = 1 + 0.08 * Math.max(0, stageIndex(p.week) - 1); // an older pet learns more from each activity
+  const mult = (fail ? 0.4 : (1 + (p.hidden.bond / 200))) * Math.min(1.5, 168 / totalTurns(p)) * power * grown; // longer modes: smaller steps, same end
   for (const [k, v] of Object.entries(a.fx)) {
     const raw = v * mult * (v > 0 ? 1 + (Math.random() * 0.4 - 0.1) : 1);
     const d = Math.trunc(raw) + (Math.random() < Math.abs(raw % 1) ? Math.sign(raw) : 0);

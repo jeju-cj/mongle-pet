@@ -53,10 +53,24 @@ export const ACTS = [
   { id: 'manner', kind: '교실', name: '매너 교실', cost: 30, min: 2, fx: { calm: 3, charm: -1 }, stress: 3, scene: 'sit' },
   { id: 'tower', kind: '교실', name: '캣타워 점프', cost: 30, min: 2, fx: { agi: 3, brave: 1 }, stress: 1, scene: 'zoom', cat: true },
   { id: 'hunt', kind: '교실', name: '사냥놀이', cost: 20, min: 1, fx: { agi: 2, curious: 2 }, stress: 0, scene: 'bow', cat: true },
+  // teen classes (청소년부터): harder, bigger steps
+  { id: 'frisbee', kind: '교실', name: '프리스비 교실', min: 3, fx: { agi: 4, str: 2 }, stress: 3, scene: 'zoom', dog: true },
+  { id: 'catwalk', kind: '교실', name: '캣워크 교실', min: 3, fx: { charm: 3, calm: 2, agi: 1 }, stress: 2, scene: 'sit', cat: true },
+  { id: 'dance', kind: '교실', name: '댄스 교실', min: 3, fx: { charm: 3, agi: 2 }, stress: 2, scene: 'spin' },
+  { id: 'puzzle', kind: '교실', name: '퍼즐 장난감 교실', min: 3, fx: { smart: 4, curious: 2 }, stress: 2, scene: 'sniff' },
+  // adult classes (어른부터)
+  { id: 'rescue', kind: '교실', name: '구조견 훈련', min: 4, fx: { brave: 4, str: 3, smart: 2 }, stress: 4, scene: 'zoom', dog: true },
+  { id: 'show', kind: '교실', name: '펫쇼 연습', min: 4, fx: { charm: 4, calm: 3 }, stress: 3, scene: 'bow' },
+  { id: 'yoga', kind: '교실', name: '펫 요가', min: 4, fx: { calm: 4, agi: 2 }, stress: -4, scene: 'down' },
   // activities
   { id: 'walk', kind: '활동', name: '동네 산책', cost: 0, min: 1, fx: { str: 2, social: 1, curious: 1 }, stress: -2, scene: 'walk' },
   { id: 'beach', kind: '활동', name: '협재 해변 산책', cost: 0, min: 2, fx: { str: 2, brave: 1, curious: 2 }, stress: -3, scene: 'walk' },
   { id: 'friend', kind: '활동', name: '친구 집 놀러 가기', cost: 0, min: 2, fx: { social: 3, charm: 1 }, stress: -2, scene: 'bow' },
+  { id: 'oreum', kind: '활동', name: '오름 등산', min: 3, fx: { str: 4, brave: 2, curious: 1 }, stress: -3, scene: 'walk' },
+  { id: 'market', kind: '활동', name: '오일장 구경', min: 3, fx: { social: 3, curious: 3 }, stress: -2, scene: 'sniff' },
+  { id: 'camping', kind: '활동', name: '바닷가 캠핑', min: 4, fx: { brave: 2, curious: 3, social: 2, str: 1 }, stress: -6, bond: 2, scene: 'walk' },
+  { id: 'beachrun', kind: '활동', name: '해변 달리기', min: 4, fx: { str: 4, agi: 3 }, stress: -3, scene: 'zoom' },
+  { id: 'volunteer', kind: '활동', name: '봉사 활동', min: 4, fx: { social: 3, calm: 2, charm: 1 }, stress: -2, bond: 2, scene: 'bow' },
   // rest
   { id: 'nap', kind: '쉬기', name: '낮잠', cost: 0, min: 0, fx: {}, stress: -6, scene: 'sleep' },
   { id: 'massage', kind: '쉬기', name: '마사지', cost: 15, min: 0, fx: { charm: 1 }, stress: -8, scene: 'belly' },
@@ -65,6 +79,11 @@ export const ACTS = [
   { id: 'milk', kind: '돌봄', name: '젖병 먹이기', cost: 0, min: 0, max: 0, fx: { str: 1 }, stress: -2, bond: 2, scene: 'sleep' },
   // part-time jobs (adult earns more)
   { id: 'errand', kind: '아르바이트', name: '심부름 놀이', earn: [40, 70], min: 2, max: 3, fx: { smart: 1, calm: 1 }, stress: 3, scene: 'walk' },
+  { id: 'flyer', kind: '아르바이트', name: '전단지 모델', earn: [70, 120], min: 3, fx: { charm: 1, social: 1 }, stress: 3, key: 'charm', scene: 'bow' },
+  { id: 'shopcat', kind: '아르바이트', name: '가게 마스코트', earn: [70, 120], min: 3, fx: { calm: 1, charm: 1 }, stress: 2, key: 'charm', scene: 'sit', cat: true },
+  { id: 'drama', kind: '아르바이트', name: '드라마 출연', earn: [200, 320], min: 4, fx: { charm: 3, brave: 1 }, stress: 6, key: 'charm', scene: 'spin' },
+  { id: 'guide', kind: '아르바이트', name: '관광 안내견', earn: [180, 280], min: 4, fx: { social: 2, smart: 1 }, stress: 4, key: 'social', scene: 'walk', dog: true },
+  { id: 'catcafe', kind: '아르바이트', name: '고양이 카페 점장', earn: [180, 280], min: 4, fx: { social: 2, calm: 1 }, stress: 4, key: 'social', scene: 'sit', cat: true },
   { id: 'model', kind: '아르바이트', name: '펫 모델 촬영', earn: [110, 200], min: 4, fx: { charm: 2 }, stress: 4, key: 'charm', scene: 'bow' },
   { id: 'cafe', kind: '아르바이트', name: '카페 마스코트', earn: [110, 180], min: 4, fx: { social: 2 }, stress: 4, key: 'social', scene: 'sit' },
   { id: 'therapy', kind: '아르바이트', name: '치료견 방문', earn: [140, 210], min: 4, fx: { calm: 2, charm: 1 }, stress: 3, key: 'calm', scene: 'sit', dog: true },
