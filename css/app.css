@@ -290,3 +290,12 @@ ul.upd b{color:#e8835a}
 .mgh.full .mgh-fill{fill:#8fb8ff}
 .mgh:active{transform:scale(.93)}
 @media (max-width:360px){.mgh svg{width:52px;height:33px}.mgh small{font-size:9.5px}}
+
+/* attendance stamps */
+.stamps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.stamps .st{position:relative;display:grid;justify-items:center;gap:2px;padding:8px 2px;border-radius:14px;background:#fff8f2;border:1.5px dashed #f1d6c2}
+.stamps .st small{font-size:11px;color:#a08c7e}.stamps .st b{font-size:14px;color:#e8835a}
+.stamps .st.got{background:#fff1e6;border-style:solid;border-color:#ffc9a6}
+.stamps .st.now{animation:gswin .6s .2s both;border-color:#ff9f7a;box-shadow:0 0 0 3px #ffd9c7}
+.stamps .st.now em{position:absolute;top:-8px;right:-4px;font-style:normal;font-size:11px;font-weight:800;background:#ff7f60;color:#fff;border-radius:9px;padding:1px 6px}
+.stamps .st.big{grid-column:span 1;background:linear-gradient(180deg,#fff6d6,#ffe9a8);border-color:#ffd34d}

@@ -1,7 +1,12 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '0.8.3';
+export const BUILD = '0.8.4';
 export const NOTES = {
+  '0.8.4': [
+    '코인 : 출석 도장판 (연속으로 올수록 늘고, 7일째 큰 선물)',
+    '코인 : 아이가 놀다가 동전을 찾아와요. 톡 눌러 주워요 (하루 6번, 가끔 반짝 동전 50)',
+    '코인 : 아르바이트 보상을 올렸어요'
+  ],
   '0.8.2': [
     '오류수정 : 똥이 없는데 치워 달라고 하던 문제 (화면 밖·가구 밑에 숨은 똥을 보이는 곳으로)',
     '변경 : 똥 치우기는 하루 미션에서 빼고, 똥이 있을 때만 할 일에 떠요',

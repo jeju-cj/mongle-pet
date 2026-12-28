@@ -19,7 +19,7 @@ export function freshSave() {
     day: { date: '', slots: [null, null, null], turns: 0, missions: [], done: [], streak: 0, lastLogin: '', widget: 0, minigame: 0, finds: 0 },
     contest: { tier: 0, lastSeason: -1, wins: 0, trophies: [] },
     album: [], dex: { endings: [], breeds: [] }, firsts: {},
-    marks: { poop: [], prints: [], toys: [], fur: 0 },
+    marks: { poop: [], prints: [], toys: [], coins: [], fur: 0 },
     settings: { sound: true, vibe: true, weather: true, notify: true, overlay: false },
     log: []
   };

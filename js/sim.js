@@ -92,6 +92,9 @@ export function isNight(now = Date.now()) { const h = new Date(now).getHours(); 
 export function missedHours(S, now = Date.now()) { return S.pet ? (now - (S.pet.lastSeen || now)) / 3.6e6 : 0; }
 
 // daily login + missions
+// attendance: a 7-day stamp card; the 7th day is a big gift, and every finished week adds a little more
+export const ATTEND = [50, 60, 70, 80, 100, 120, 300];
+export function attendGift(streak) { return ATTEND[(streak - 1) % 7] + Math.min(50, 10 * Math.floor((streak - 1) / 7)); }
 export function newDay(S) {
   const d = today();
   if (S.day.date === d) return null;
@@ -101,7 +104,7 @@ export function newDay(S) {
   S.day.lastLogin = d; S.day.date = d; S.day.turns = 0; S.day.slots = [null, null, null];
   S.day.widget = 0; S.day.minigame = 0; S.day.finds = 0; S.day.done = [];
   S.day.missions = shuffle(missionPool(S)).slice(0, 3);
-  const gift = S.day.streak % 7 === 0 ? 200 : 50;
+  const gift = attendGift(S.day.streak);
   S.coins += gift;
   return { gift, streak: S.day.streak };
 }

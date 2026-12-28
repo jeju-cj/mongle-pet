@@ -64,11 +64,11 @@ export const ACTS = [
   // newborn care
   { id: 'milk', kind: '돌봄', name: '젖병 먹이기', cost: 0, min: 0, max: 0, fx: { str: 1 }, stress: -2, bond: 2, scene: 'sleep' },
   // part-time jobs (adult earns more)
-  { id: 'errand', kind: '아르바이트', name: '심부름 놀이', earn: [30, 50], min: 2, max: 3, fx: { smart: 1, calm: 1 }, stress: 3, scene: 'walk' },
-  { id: 'model', kind: '아르바이트', name: '펫 모델 촬영', earn: [80, 150], min: 4, fx: { charm: 2 }, stress: 4, key: 'charm', scene: 'bow' },
-  { id: 'cafe', kind: '아르바이트', name: '카페 마스코트', earn: [80, 130], min: 4, fx: { social: 2 }, stress: 4, key: 'social', scene: 'sit' },
-  { id: 'therapy', kind: '아르바이트', name: '치료견 방문', earn: [100, 150], min: 4, fx: { calm: 2, charm: 1 }, stress: 3, key: 'calm', scene: 'sit', dog: true },
-  { id: 'patrol', kind: '아르바이트', name: '쥐잡이 순찰', earn: [80, 140], min: 4, fx: { agi: 2, brave: 1 }, stress: 3, key: 'agi', scene: 'sniff', cat: true }
+  { id: 'errand', kind: '아르바이트', name: '심부름 놀이', earn: [40, 70], min: 2, max: 3, fx: { smart: 1, calm: 1 }, stress: 3, scene: 'walk' },
+  { id: 'model', kind: '아르바이트', name: '펫 모델 촬영', earn: [110, 200], min: 4, fx: { charm: 2 }, stress: 4, key: 'charm', scene: 'bow' },
+  { id: 'cafe', kind: '아르바이트', name: '카페 마스코트', earn: [110, 180], min: 4, fx: { social: 2 }, stress: 4, key: 'social', scene: 'sit' },
+  { id: 'therapy', kind: '아르바이트', name: '치료견 방문', earn: [140, 210], min: 4, fx: { calm: 2, charm: 1 }, stress: 3, key: 'calm', scene: 'sit', dog: true },
+  { id: 'patrol', kind: '아르바이트', name: '쥐잡이 순찰', earn: [110, 190], min: 4, fx: { agi: 2, brave: 1 }, stress: 3, key: 'agi', scene: 'sniff', cat: true }
 ];
 
 // Random events. cond(state) picks when they can happen. choices change traits/stats.

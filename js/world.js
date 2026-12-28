@@ -273,6 +273,7 @@ function think() {
   else if (r < 0.42) { const s = freeSpot(); goTo(s.x, s.z, () => { ai.mode = 'idle'; ai.t = 1 + Math.random() * 2; }); }
   else if (r < 0.52) { const s = freeSpot(); goTo(s.x, s.z, () => trick('sniff', 2.2), 0.55); }
   else if (r < 0.6 && useGear()) { /* went to play with or use a pet supply */ }
+  else if (r < (place === 'yard' ? 0.7 : 0.63) && findCoin()) { /* sniffed out a coin */ }
   else if (r < 0.64) { ai.mode = 'sit'; ai.t = 2.5 + Math.random() * 2; }
   else if (r < 0.71) trick('yawn', 2);
   else if (r < 0.77) trick('stretch', 2.4);
@@ -1004,6 +1005,7 @@ function animatePet(dt, t, m) {
   if (tk === 'paw') { hx = -0.15; hz = 0.15; }
   if (tk === 'down') { hx = -0.05; }
   if (tk === 'sploot') { hx = 0.3; hz = 0.2; }
+  for (const g of marksG.children) if (g.userData.spin) { g.rotation.y += dt * 2.2; g.children[0].position.y = 0.13 + Math.sin(t * 3 + g.position.x) * 0.025; }
   for (const g of marksG.children) if (g.userData.hop > 0) { g.userData.hop -= dt; if (g.userData.y0 === undefined) g.userData.y0 = g.position.y; g.position.y = g.userData.y0 + Math.abs(Math.sin(g.userData.hop * 9)) * 0.18 * Math.min(1, g.userData.hop); if (g.userData.hop <= 0) g.position.y = g.userData.y0; }
   let eat = 0;
   if (act) eat = updateAct(dt);
@@ -1172,6 +1174,7 @@ export function stopCare() { if (act && (act.kind === 'bath' || act.kind === 'br
 // ---------- marks: poop, muddy prints, scattered toys, fur on the bed ----------
 function syncMarks() {
   while (marksG.children.length) marksG.remove(marksG.children[0]);
+  for (const m of (G.marks.coins || [])) if ((m.place || 'room') === place) marksG.add(coinMesh(m));
   if (place !== 'room') return;
   // anything left under furniture or outside a room that changed size is moved to where it can be seen and tapped
   for (const m of [...G.marks.poop, ...G.marks.toys]) if (!m.toilet && (blocked(m.x, m.z, 0.05) || !inView(m.x, m.z))) { const f = viewSpot(); m.x = f.x; m.z = f.z; }
@@ -1230,6 +1233,35 @@ function addPrints() {
   for (let i = 0; i < 8; i++) { x += 0.3 + Math.random() * 0.15; z += 0.32; G.marks.prints.push({ x: x + (i % 2 ? 0.08 : -0.08), z, r: Math.random() * 0.6 }); }
   syncMarks(); persist(); say(pet.cat ? '발이 젖었다냥…' : '헤헤 발이 진흙투성이');
 }
+function coinMesh(m) {
+  const g = new THREE.Group(); g.position.set(m.x, 0, m.z);
+  const c = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.025, 28), mat(m.big ? 0xffd34d : 0xffc23d, { gloss: true }));
+  c.rotation.x = Math.PI / 2; c.position.y = 0.13; g.add(c);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.012, 8, 24), mat(0xe8a21a)); rim.position.y = 0.13; rim.position.z = 0.014; rim.userData.noOutline = true; g.add(rim);
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.3, 8), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 0.12; g.add(hit);
+  if (m.big) g.scale.setScalar(1.35);
+  g.userData.mark = { kind: 'coin', ref: m }; g.userData.spin = true; g.traverse(o => { o.userData.markG = g; });
+  return g;
+}
+// the pet finds a coin while sniffing around (a few a day) and drops it for you to pick up
+function findCoin() {
+  if (!G.marks.coins) G.marks.coins = [];
+  if ((G.day.finds || 0) >= 6 || G.marks.coins.length >= 3 || pet.newborn) return false;
+  const s = viewSpot();
+  goTo(s.x, s.z, () => {
+    trick('sniff', 1.8);
+    setTimeout(() => {
+      if (!pet || (G.day.finds || 0) >= 6 || G.marks.coins.length >= 3) return;
+      const big = Math.random() < 0.12;
+      const f = frontOf(0.35 * pet.scale + 0.15), spot = blocked(f.x, f.z, 0.05) || !inView(f.x, f.z) ? viewSpot() : f;
+      G.marks.coins.push({ x: spot.x, z: spot.z, v: big ? 50 : 5 + Math.floor(Math.random() * 16), big, place });
+      G.day.finds = (G.day.finds || 0) + 1;
+      syncMarks(); persist(); sfx.happy(); happyT = 1.2;
+      say(big ? (pet.cat ? '반짝 동전 찾았다냥!' : '반짝 동전 찾았어!') : (pet.cat ? '동전 찾았다냥' : '앗, 동전이다!'), 1800);
+    }, 1800);
+  }, 0.75);
+  return true;
+}
 export function scatterToy() {
   if (G.marks.toys.length >= 3) return;
   const s = viewSpot(); G.marks.toys.push({ x: s.x, z: s.z, c: Math.floor(Math.random() * 3) }); syncMarks(); persist();
@@ -1240,10 +1272,11 @@ function hitMark() {
 }
 function cleanMark(g) {
   const m = g.userData.mark;
-  const list = { poop: G.marks.poop, print: G.marks.prints, toy: G.marks.toys }[m.kind];
+  const list = { poop: G.marks.poop, print: G.marks.prints, toy: G.marks.toys, coin: G.marks.coins || [] }[m.kind];
   const i = list.indexOf(m.ref); if (i >= 0) list.splice(i, 1);
   burst(g.position.clone().add(new THREE.Vector3(0, 0.1, 0)), starTex, 5, 0.6, 0.14);
   marksG.remove(g); sfx.pop(); buzz(8); persist();
+  if (m.kind === 'coin') { G.coins += m.ref.v; H0.onCoin?.(m.ref.v); sfx.happy(); return; }
   H0.onCare?.(m.kind === 'poop' ? 'clean' : 'tidy');
   if (m.ref.toilet) say(m.ref.toilet === 'litter' ? '모래 정리 고마워냥' : '패드에 잘 쌌지?', 1600);
 }

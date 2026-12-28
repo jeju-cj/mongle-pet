@@ -91,6 +91,14 @@ function hudMongle() {
   b.innerHTML = `<svg viewBox="0 0 64 40"><defs><clipPath id="mgh-k"><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z"/></clipPath></defs><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z" class="mgh-bg"/><rect x="0" y="${y.toFixed(1)}" width="64" height="40" class="mgh-fill" clip-path="url(#mgh-k)"/><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z" class="mgh-line"/><text x="32" y="28" text-anchor="middle">${v}</text></svg><small>몽글</small>`;
   b.classList.toggle('full', v >= sim.MONGLE.max);
 }
+// attendance stamp card (7 days)
+async function attendCard(nd) {
+  coinFx(nd.gift); W.buzz([10, 30, 20]);
+  const day = ((nd.streak - 1) % 7) + 1, wk = Math.floor((nd.streak - 1) / 7);
+  const stamps = sim.ATTEND.map((v, i) => { const amt = v + Math.min(50, 10 * wk); return `<div class="st ${i + 1 < day ? 'got' : i + 1 === day ? 'got now' : ''} ${i === 6 ? 'big' : ''}"><small>${i + 1}일</small><b>${i + 1 <= day ? '🐾' : won(amt)}</b>${i + 1 === day ? `<em>+${won(amt)}</em>` : ''}</div>`; }).join('');
+  const next = sim.attendGift(nd.streak + 1);
+  await modal(`<h3>출석 도장 · ${nd.streak}일 연속</h3><div class="stamps">${stamps}</div><p class="label">오늘 ${won(nd.gift)}코인을 받았어요. 내일 또 오면 ${won(next)}코인${day === 6 ? ', 7일째 큰 선물이에요' : ''}</p>`, [['받기', 1]]);
+}
 function wxText() {
   const w = W.weatherNow();
   const n = { clear: '맑음', rain: '비', snow: '눈', cloudy: '흐림' }[w.weather] || '맑음';
@@ -101,6 +109,7 @@ function wxText() {
 // ---------- world hooks ----------
 W.hooks.onSave = () => persist();
 W.hooks.onSpend = n => coinFx(-n);
+W.hooks.onCoin = n => { coinFx(n); W.buzz(12); persist(true); };
 W.hooks.onMood = () => {};
 W.hooks.onPet = () => hud();
 W.hooks.onPlace = p => { hud(); if (p === 'yard') missionDone('yard'); };
@@ -1082,10 +1091,10 @@ function startGame(fresh) {
   setInterval(fetchWeather, 30 * 60 * 1000);
   snsTick(); tickOthers();
   setInterval(() => { snsTick(); tickOthers(); }, 60 * 1000);
-  setInterval(() => { const r = sim.tick(G); if (r.poops) W.addPoops(r.poops); const nd2 = sim.newDay(G); if (nd2) { coinFx(nd2.gift); toast(`새 하루! 첫 인사 +${nd2.gift}`); } hud(); wxText(); persist(); }, 60 * 1000);
+  setInterval(() => { const r = sim.tick(G); if (r.poops) W.addPoops(r.poops); const nd2 = sim.newDay(G); if (nd2) { if ($('modal').hidden) attendCard(nd2); else { coinFx(nd2.gift); toast(`출석 ${nd2.streak}일째 +${won(nd2.gift)}`); } } hud(); wxText(); persist(); }, 60 * 1000);
   setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);
   if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); G.firsts.howto = Date.now(); persist(); tipLast = 0; tipTick(); }, 600);
-  else if (nd) setTimeout(() => { coinFx(nd.gift); toast(nd.streak % 7 === 0 ? `7일 연속! 선물 +${nd.gift}` : `새 하루! 첫 인사 +${nd.gift}`); }, 1200);
+  else if (nd) setTimeout(() => attendCard(nd), 1200);
   if (!fresh && !p.modeDays) setTimeout(async () => { // pets from before modes existed
     const pick = await modal(`<h3>키우기 모드가 생겼어요</h3><p>${esc(josa(p.name, '이', '가'))} 1살이 될 때까지 걸리는 진짜 시간을 골라 주세요. 지금까지 자란 만큼은 그대로예요.</p>`, sim.MODES.map(m => [`${m.name} · ${m.sub}`, m.days]));
     sim.setGrowthMode(p, pick); persist(true); hud();
