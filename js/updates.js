@@ -1,12 +1,12 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '0.8.1';
+export const BUILD = '0.8.2';
 export const NOTES = {
-  '0.8.1': [
+  '0.8.2': [
     '오류수정 : 똥이 없는데 치워 달라고 하던 문제 (화면 밖·가구 밑에 숨은 똥을 보이는 곳으로)',
     '변경 : 똥 치우기는 하루 미션에서 빼고, 똥이 있을 때만 할 일에 떠요',
     '개선 : 할 일에서 똥 치우기를 누르면 똥이 통통 튀며 어디 있는지 알려 줘요',
-    '상점 목록 추가 : 펫용품 10가지 (배변패드, 자동 급수기, 자동 배식기 등)',
+    '상점 목록 추가 : 펫용품 10가지 (배변패드, 자동 급수기, 자동 배식기 등), 급수기·배식기를 놓으면 아이가 직접 가서 마시고 먹어요',
     '하루 일과 : 몽글 게이지 (시간대마다 첫 활동 무료, 더 하면 몽글 사용)',
     '개선 : 손동작 훈련에 동작 그림과 성공·실패 안내'
   ],

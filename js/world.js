@@ -221,8 +221,8 @@ function near(f, d = 0.55) { // a spot just in front of a piece of furniture, fa
 function useGear() {
   const P = pet, cat = P.cat, n = G.pet.needs;
   const opts = [];
-  const fo = gearAt('fountain'); if (fo && n.thirst < 92) opts.push([fo, () => { trick('sniff', 2.4); say('할짝할짝', 1500); n.thirst = Math.min(100, n.thirst + 8); }]);
-  const fe = gearAt('feeder'); if (fe && n.hunger < 85) opts.push([fe, () => { trick('sniff', 2.4); sfx.chomp(); say('오독오독', 1500); n.hunger = Math.min(100, n.hunger + 6); }]);
+  const fo = gearAt('fountain'); if (fo && n.thirst < 92 && !P.newborn) opts.push([fo, () => gearMeal(fo, 'water')]);
+  const fe = gearAt('feeder'); if (fe && n.hunger < 85 && !P.newborn) opts.push([fe, () => gearMeal(fe, 'eat')]);
   const nm = gearAt('nosemat'); if (nm) opts.push([nm, () => { trick('sniff', 3.2); say('킁킁 간식 어딨지', 1800); n.bored = Math.min(100, n.bored + 6); }, true]);
   const rp = gearAt('rope'); if (rp && !cat) opts.push([rp, () => { trick('bow', 2.4); say('으르릉 놀자!', 1500); n.bored = Math.min(100, n.bored + 5); }, true]);
   const sc = gearAt('scratcher'); if (sc && cat) opts.push([sc, () => { trick('scratch', 2.6); say('박박박', 1400); n.bored = Math.min(100, n.bored + 5); }]);
@@ -230,6 +230,30 @@ function useGear() {
   const [f, then, on] = opts[Math.floor(Math.random() * opts.length)];
   const s = on ? { x: f.position.x, z: f.position.z } : near(f);
   goTo(s.x, s.z, () => { faceTo(Math.atan2(f.position.x - pet.root.position.x, f.position.z - pet.root.position.z), 1, 1); then(); }, 0.8);
+  return true;
+}
+// walk up to the feeder or fountain and really eat or drink there (same nose-in-the-bowl motion as the bowl you give)
+function gearSpot(f, kind) { // the tray of the feeder / the rim of the fountain bowl, toward the pet
+  const y = f.rotation.y;
+  if (kind === 'eat') return { x: f.position.x + Math.sin(y) * 0.2, z: f.position.z + Math.cos(y) * 0.2, y: 0.1 };
+  const dx = pet.root.position.x - f.position.x, dz = pet.root.position.z - f.position.z, d = Math.hypot(dx, dz) || 1;
+  return { x: f.position.x + dx / d * 0.14, z: f.position.z + dz / d * 0.14, y: 0.16 };
+}
+function gearMeal(f, kind) {
+  if (act || !pet) return;
+  const g = gearSpot(f, kind);
+  ai.mode = 'busy';
+  act = { kind, t: 0, gear: f, bx: g.x, bz: g.z, ty: g.y, food: 'gear' };
+  if (kind === 'eat') { sfx.pop(); f.traverse(o => { if (o.material?.color?.getHex?.() === 0x7ad3a8) o.material.emissive?.setHex(0x2f9a62); }); say('딸깍, 밥 나왔다!', 1200); }
+}
+function wantsGear() { // hungry or thirsty and the machine is there: go now
+  const n = G.pet.needs;
+  if (pet.newborn || act) return false;
+  const fo = gearAt('fountain'), fe = gearAt('feeder');
+  const pick = fo && n.thirst < 70 ? [fo, 'water'] : fe && n.hunger < 70 ? [fe, 'eat'] : null;
+  if (!pick) return false;
+  const [f, kind] = pick, s = near(f, kind === 'eat' ? 0.9 : 0.8);
+  goTo(s.x, s.z, () => gearMeal(f, kind), 0.9);
   return true;
 }
 // where poop lands: on the pad or in the litter box if there is one
@@ -240,6 +264,7 @@ function toiletSpot() {
 }
 function think() {
   if (pet.newborn) { ai.mode = 'sleep'; ai.t = 5; return; }
+  if (Math.random() < 0.6 && wantsGear()) return;
   if (Math.random() < 0.3 && rhythmTrick()) return;
   const r = Math.random();
   const bed = bedSpot();
@@ -483,8 +508,8 @@ function throwBall() {
 const _mz = new THREE.Vector3();
 function feedStep(dt, kind) {
   const P = pet, a = act;
-  if (a.bx === undefined) {
-    const fp = frontOf(0.55 * P.scale + 0.3); a.bx = fp.x; a.bz = fp.z;
+  if (a.phase === undefined) {
+    if (a.bx === undefined) { const fp = frontOf(0.55 * P.scale + 0.3); a.bx = fp.x; a.bz = fp.z; }
     const fit = P.feedFit || {}; // how far it had to reach last time, so the next meal goes straight in
     a.phase = 'drop'; a.dip = 0; a.extra = fit.extra || 0; a.lower = fit.lower || 0; a.neck = fit.neck || 0; a.bites = 0; a.lap = 0; a.next = 0.35; a.chewT = 0;
     a.food = a.food || (kind === 'water' ? 'water' : 'feed');
@@ -493,6 +518,7 @@ function feedStep(dt, kind) {
   const S = Math.max(0.75, P.scale);
   if (a.phase === 'drop') {
     const k = Math.min(1, a.t / 0.45);
+    if (a.gear) { a.phase = 'sniff'; a.t0 = a.t; return 0; } // eating at the feeder / drinking at the fountain: nothing to drop
     prop.position.set(a.bx, (1 - k) * (1 - k) * 1.2, a.bz);
     faceTo(Math.atan2(a.bx - P.root.position.x, a.bz - P.root.position.z), dt, 6);
     if (k >= 1) { a.phase = 'sniff'; a.t0 = a.t; sfx.place(); buzz(6); }
@@ -508,17 +534,16 @@ function feedStep(dt, kind) {
         a.next -= dt;
         if (a.next <= 0) { // one bite: two pieces of kibble go
           a.next = 0.42 + Math.random() * 0.2; a.chewT = 0.35;
-          for (let i = 0; i < 2; i++) { const k = prop.userData.kibble.find(x => x.visible); if (k) k.visible = false; }
+          if (!a.gear) for (let i = 0; i < 2; i++) { const k = prop.userData.kibble.find(x => x.visible); if (k) k.visible = false; }
           a.bites++; sfx.chomp(); buzz(5);
-          burst(prop.position.clone().add(new THREE.Vector3(0, 0.12 * S, 0)), crumbTex, 2, 0.35, 0.05);
-          if (!prop.userData.kibble.some(x => x.visible)) { a.phase = 'lick'; a.t0 = a.t; }
+          burst(new THREE.Vector3(a.bx, (a.ty ?? 0.09 * S) + 0.04, a.bz), crumbTex, 2, 0.35, 0.05);
+          if (a.gear ? a.bites >= 6 : !prop.userData.kibble.some(x => x.visible)) { a.phase = 'lick'; a.t0 = a.t; }
           else if (a.bites % 3 === 0 && Math.random() < 0.45) { a.phase = 'chew'; a.t0 = a.t; }
         }
       } else {
         a.lap += dt;
-        const w = prop.userData.water; w.scale.setScalar(Math.max(0.35, 1 - a.lap / 4.5));
-        w.position.y = 0.1 - Math.min(0.05, a.lap / 4.5 * 0.05);
-        if (Math.floor(a.lap * 5) !== a.last) { a.last = Math.floor(a.lap * 5); tone(1100 + Math.random() * 300, 650, 0.035, 'sine', 0.045); if (Math.random() < 0.3) burst(prop.position.clone().add(new THREE.Vector3(0, 0.14 * S, 0)), dropTex, 1, 0.3, 0.04); }
+        if (!a.gear) { const w = prop.userData.water; w.scale.setScalar(Math.max(0.35, 1 - a.lap / 4.5)); w.position.y = 0.1 - Math.min(0.05, a.lap / 4.5 * 0.05); }
+        if (Math.floor(a.lap * 5) !== a.last) { a.last = Math.floor(a.lap * 5); tone(1100 + Math.random() * 300, 650, 0.035, 'sine', 0.045); if (Math.random() < 0.3) burst(new THREE.Vector3(a.bx, (a.ty ?? 0.1 * S) + 0.04, a.bz), dropTex, 1, 0.3, 0.04); }
         if (a.lap > 3.2) { a.phase = 'lick'; a.t0 = a.t; }
         else if (a.lap > 1.6 && !a.paused) { a.paused = true; a.phase = 'chew'; a.t0 = a.t; } // lift the head once, look around
       }
@@ -527,6 +552,11 @@ function feedStep(dt, kind) {
   else if (a.phase === 'chew') { a.dipGoal = 0.2; a.chewT = 0.4; if (since > (kind === 'water' ? 0.7 : 0.9)) { a.phase = 'in'; a.t0 = a.t; } }
   else if (a.phase === 'lick') {
     a.dipGoal = 0;
+    if (a.gear && !a.done) { P.feedFit = { extra: a.extra, lower: a.lower, neck: a.neck }; a.done = true; happyT = 1;
+      const n = G.pet.needs; if (kind === 'water') n.thirst = Math.min(100, n.thirst + 30); else n.hunger = Math.min(100, n.hunger + 25);
+      say(kind === 'water' ? '급수기 물 시원해!' : P.cat ? '배식기 밥 맛있다냥' : '배식기 밥 맛있어!', 1800); persist(); H0.onGearUse?.(kind);
+    }
+    if (a.gear && since > 1.1) { act = null; ai.mode = 'idle'; ai.t = 1.5; P.tongue.visible = false; if (P.head.userData.base) P.head.position.copy(P.head.userData.base); return 0; }
     if (!a.done) { P.feedFit = { extra: a.extra, lower: a.lower, neck: a.neck }; a.done = true; happyT = 1.4; addMood(kind === 'water' ? 0.06 : 0.12); H0.onCare?.(a.food); sfx.happy(); say(kind === 'water' ? '시원해!' : P.cat ? '냠냠 다 먹었다냥' : '냠냠 다 먹었어!'); if (kind === 'eat') burst(P.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), heartTex, 6, 1, 0.22); }
     if (since > 1.1) {
       const out = Math.min(1, (since - 1.1) / 0.5);
@@ -565,7 +595,7 @@ function feedPose(dt, t) {
   // aim: where is the muzzle now, and where is the food?
   P.root.updateMatrixWorld(true);
   P.head.localToWorld(_mz.copy(P.mouthLocal));
-  const tx = a.bx, tz = a.bz, ty = (kind === 'water' ? 0.1 : 0.09) * S;
+  const tx = a.bx, tz = a.bz, ty = a.ty ?? (kind === 'water' ? 0.1 : 0.09) * S;
   if (d > 0.5 && (a.phase === 'in' || a.phase === 'sniff')) {
     const k = Math.min(1, dt * 5);
     P.root.position.x += (tx - _mz.x) * k; P.root.position.z += (tz - _mz.z) * k; // step closer or back
