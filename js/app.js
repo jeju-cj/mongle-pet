@@ -6,7 +6,7 @@ import { BUILD, NOTES } from './updates.js';
 import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, ageText, SEASONS, seasonOf, josa } from './data.js';
 import * as sim from './sim.js';
 import * as W from './world.js';
-import { portrait, petSprites } from './sprites.js';
+import { portrait, petSprites, facePortrait } from './sprites.js';
 import * as SNS from './sns.js';
 import * as D from './design.js';
 
@@ -79,11 +79,23 @@ function hud() {
   $('pet-sub').textContent = `${st.name} · ${ageText(p.week)} · ${BREEDS[p.sp].find(b => b.id === p.breed).name}`;
   $('needs').innerHTML = NEEDS.map(([k, n]) => `<div class="need ${p.needs[k] < 30 ? 'low' : ''}"><span>${n}</span><i><em style="width:${Math.round(p.needs[k])}%"></em></i></div>`).join('')
     + `<div class="need ${p.hidden.stress > 60 ? 'low' : ''}"><span>기분</span><i><em style="width:${Math.round(100 - p.hidden.stress)}%;background:#ff8fa0"></em></i></div>`;
-  hudMongle();
+  hudMongle(); hudStar();
   renderQuest();
   showCoins();
   $('btn-place').setAttribute('aria-label', W.getPlace() === 'room' ? '마당으로 나가기' : '방으로 들어가기');
 }
+// 펫스타그램 shortcut (only once the account is open), with our pet's face big on the icon
+let starKey = '';
+function hudStar() {
+  const b = $('star-btn'), on = !!G.sns?.on && !!G.pet;
+  b.hidden = !on; document.body.classList.toggle('has-star', on);
+  if (!on) return;
+  const p = G.pet, key = [p.id, p.sp, p.breed, p.coat, p.eye, p.week >> 2, JSON.stringify(G.wardrobe.wearing)].join('|');
+  if (key !== starKey) { starKey = key; setTimeout(() => { const u = facePortrait(p.sp, p.breed, { coat: p.coat, eye: p.eye, g: Math.max(0.3, Math.min(1, 0.3 + p.week / 74)), outfit: G.wardrobe.wearing }); if (u) $('star-face').src = u; }, 300); }
+  const news = (G.sns.offers || []).some(o => !o.done && !o.seen);
+  $('star-dot').hidden = !news;
+}
+$('star-btn').onclick = () => { W.buzz(10); W.audio(); const b = $('star-btn'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); (G.sns.offers || []).forEach(o => { o.seen = true; }); moreTab = 'sns'; openSheet('more'); hudStar(); };
 // 몽글 at the top middle: one cloud that fills up, the number inside it
 function hudMongle() {
   const b = $('hud-mongle'); if (!b || !G.pet) return;
@@ -602,7 +614,7 @@ function bindSheet(body) {
   const sm = body.querySelector('#sns-make'); if (sm) sm.onclick = async () => {
     const handle = (G.pet.name + '_jeju').replace(/\s/g, '');
     const r = await modal(`<h3>펫스타그램 계정 만들기</h3><p>@${esc(handle)} 이름으로 만들어요. 게임 안에서만 있는 SNS라 진짜 인터넷에는 올라가지 않아요.</p>`, [['만들기', 1], ['그만두기', 0]]);
-    if (!r) return; SNS.create(G, handle); persist(true); renderSheet(); showTip('📱', '계정이 생겼어요! 인증샷을 올려 팔로워를 모아 보세요', null, '', 6000);
+    if (!r) return; SNS.create(G, handle); persist(true); renderSheet(); hudStar(); showTip('📱', '계정이 생겼어요! 인증샷을 올려 팔로워를 모아 보세요', null, '', 6000);
   };
   const sp = body.querySelector('#sns-post'); if (sp) sp.onclick = () => snsPostFlow();
   body.querySelectorAll('[data-offer]').forEach(b => b.onclick = () => snsPostFlow(+b.dataset.offer));
@@ -1147,7 +1159,7 @@ function startGame(fresh) {
   hud(); wxText(); fetchWeather(); refreshSprites();
   setInterval(fetchWeather, 30 * 60 * 1000);
   snsTick(); tickOthers();
-  setInterval(() => { snsTick(); tickOthers(); }, 60 * 1000);
+  setInterval(() => { snsTick(); tickOthers(); hudStar(); }, 60 * 1000);
   setInterval(() => { const r = sim.tick(G); if (r.poops) W.addPoops(r.poops); const nd2 = sim.newDay(G); if (nd2) { if ($('modal').hidden) attendCard(nd2); else { coinFx(nd2.gift); toast(`출석 ${nd2.streak}일째 +${won(nd2.gift)}`); } } hud(); wxText(); persist(); }, 60 * 1000);
   setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);
   if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); G.firsts.howto = Date.now(); persist(); tipLast = 0; tipTick(); }, 600);

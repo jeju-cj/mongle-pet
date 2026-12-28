@@ -43,6 +43,21 @@ export function portrait(sp, breed, opts = {}, name = 'idle') {
     scene.remove(P.root); return url;
   } catch (e) { return ''; }
 }
+// just the face, looking at us (for the 펫스타그램 icon)
+export function facePortrait(sp, breed, opts = {}) {
+  try {
+    if (!r) setup();
+    const P = buildPet(sp, breed, null, { g: 0.32, ...opts });
+    scene.add(P.root); pose(P, 'happy');
+    P.root.rotation.y = 0.12; P.head.rotation.set(0.05, -0.1, 0.12);
+    P.root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(P.head);
+    box.expandByScalar(0.02);
+    frameTo(P, 0, box);
+    const url = r.domElement.toDataURL('image/png');
+    scene.remove(P.root); return url;
+  } catch (e) { return ''; }
+}
 // everything the widget and floating pet need
 export function petSprites(sp, breed, opts) {
   try {

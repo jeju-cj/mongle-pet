@@ -1,6 +1,6 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '0.9.0';
+export const BUILD = '0.9.1';
 export const NOTES = {
   '0.9.0': [
     '미니게임 추가 : 놀이터 (돌보기 메뉴 아래) - 간식 받기, 붕어빵 가게, 귤 레이싱, 귤 비행대',
