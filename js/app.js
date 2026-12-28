@@ -122,8 +122,8 @@ const MINI_COST = 10, MINI_CAP = 400, MINI_GAME_CAP = 150;
 const MINIS = [
   { id: 'treat', name: '간식 받기', sub: '떨어지는 간식 받기', icon: '🍪', c: '#ff9a6b' },
   { id: 'bread', name: '붕어빵 가게', sub: '아이가 사장님', icon: '🐟', c: '#d9893a' },
-  { id: 'race', name: '귤 레이싱', sub: '달려서 동전 줍기', icon: '🏃', c: '#e8433a' },
-  { id: 'sky', name: '귤 비행대', sub: '날면서 점수 모으기', icon: '✈', c: '#1d7fa6' }
+  { id: 'race', name: '몽글 레이싱', sub: '달려서 동전 줍기', icon: '🏃', c: '#e8433a' },
+  { id: 'sky', name: '몽글 비행대', sub: '날면서 점수 모으기', icon: '✈', c: '#1d7fa6' }
 ];
 let miniEl = null, miniSprites = null, miniSpritesKey = '';
 function miniCoins(g, win, r) { // how many game coins one round is worth (normal level, before the daily limit)

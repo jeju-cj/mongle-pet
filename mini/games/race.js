@@ -1,5 +1,5 @@
 'use strict';
-// 10. 귤 레이싱 — 화면을 나눠 같은 길을 달리며 피하고, 아이템으로 앞질러요
+// 10. 몽글 레이싱 — 화면을 나눠 같은 길을 달리며 피하고, 아이템으로 앞질러요
 (function () {
   var VW = 470, RW = 340, LEN = 24000, VMAX = 430, VBOOST = 660, VGRASS = 230, CARW = 32, CARH = 54, CARY = 470;
   var VX = [0, W - VW];
@@ -199,7 +199,7 @@
     for (var p = 0; p < 2; p++) { var k = clamp(s.pl[p].y / LEN, 0, 1); drawChar(ctx, p, mx, H - 40 - k * (H - 80), 9, { noShadow: true }); }
     txt(ctx, '도착', mx, 24, 10, '#fff');
     if (s.start > 0) txtOutline(ctx, s.start > 2.2 ? '3' : s.start > 1.2 ? '2' : s.start > 0.2 ? '1' : '출발!', W / 2, H / 2 - 40, 80, '#ffd24a');
-    if (s.start > 2.6) banner(ctx, '귤 레이싱', '좌우로 피하고 ?상자를 먹으면 아이템!');
+    if (s.start > 2.6) banner(ctx, '몽글 레이싱', '좌우로 피하고 ?상자를 먹으면 아이템!');
     if (s.over > -2 && s.overT > 0.8) banner(ctx, s.msg);
   }
 
@@ -228,7 +228,7 @@
   }
 
   GAMES.push({
-    id: 'race', music: 'race', name: '귤 레이싱', sub: '피하고 먹고 먼저 도착', color: '#e8433a',
+    id: 'race', music: 'race', name: '몽글 레이싱', sub: '피하고 먹고 먼저 도착', color: '#e8433a',
     controls: 'stick', mirror: false, labels: { a: '아이템', b: '' },
     bands: ['#4f9a3d', '#4f9a3d'], // 남는 화면 칸 색
     local: { bg: '#4f9a3d', crop: function (p) { return [VX[p], 0, VW, H]; } }, // 한 폰 둘이서: 반쪽마다 내 길만

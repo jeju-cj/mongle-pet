@@ -1,5 +1,5 @@
 'use strict';
-// 8. 귤 비행대 — 세로로 흐르는 제주 하늘 슈팅 (둘이 같이 날며 점수 대결)
+// 8. 몽글 비행대 — 세로로 흐르는 제주 하늘 슈팅 (둘이 같이 날며 점수 대결)
 (function () {
   var LIVES = 5, BOMBS = 3, MAXLV = 10, HITR = 5, SCROLL = 70;
   var KILL = { gull: 100, swirl: 150, boat: 400, heavy: 800, hawk: 200, mine: 150, jet: 500, mid: 6000, boss: 25000 };
@@ -690,7 +690,7 @@
       txt(ctx, (boss.k === 'boss' ? BOSSN : MIDN)[s.stage - 1], W / 2, 36, 12, '#fff');
     }
     if (s.over < -1) txt(ctx, 'STAGE ' + s.stage + '/' + NST, W / 2, boss ? 52 : 20, 13, 'rgba(255,255,255,0.85)');
-    if (s.start > 0 && s.over < -1) banner(ctx, '귤 비행대 출격!', '끌어서 움직여요 · 총은 자동 · 게이지가 차면 모아쏘기 · 폭탄은 위기 때');
+    if (s.start > 0 && s.over < -1) banner(ctx, '몽글 비행대 출격!', '끌어서 움직여요 · 총은 자동 · 게이지가 차면 모아쏘기 · 폭탄은 위기 때');
     if (boss && boss.t < 3) {
       var wa = 0.35 + Math.sin(s.t * 12) * 0.25;
       ctx.fillStyle = 'rgba(255,40,60,' + wa + ')'; ctx.fillRect(0, H / 2 - 100, W, 12); ctx.fillRect(0, H / 2 - 24, W, 12);
@@ -744,7 +744,7 @@
   }
 
   GAMES.push({
-    id: 'sky', music: 'sky', name: '귤 비행대', sub: '둘이 날며 점수 대결', color: '#1d7fa6',
+    id: 'sky', music: 'sky', name: '몽글 비행대', sub: '둘이 날며 점수 대결', color: '#1d7fa6',
     controls: 'drag', mirror: false, labels: { a: '모아쏘기', b: '폭탄' }, snapEvery: 3,
     bands: ['#1f8fb5', '#1f8fb5'], // 남는 화면 칸 색
     local: { side: true }, // 한 폰 둘이서: 가로 폰 한 화면에 나란히
