@@ -1,6 +1,6 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '0.8.2';
+export const BUILD = '0.8.3';
 export const NOTES = {
   '0.8.2': [
     '오류수정 : 똥이 없는데 치워 달라고 하던 문제 (화면 밖·가구 밑에 숨은 똥을 보이는 곳으로)',

@@ -79,9 +79,17 @@ function hud() {
   $('pet-sub').textContent = `${st.name} · ${ageText(p.week)} · ${BREEDS[p.sp].find(b => b.id === p.breed).name}`;
   $('needs').innerHTML = NEEDS.map(([k, n]) => `<div class="need ${p.needs[k] < 30 ? 'low' : ''}"><span>${n}</span><i><em style="width:${Math.round(p.needs[k])}%"></em></i></div>`).join('')
     + `<div class="need ${p.hidden.stress > 60 ? 'low' : ''}"><span>기분</span><i><em style="width:${Math.round(100 - p.hidden.stress)}%;background:#ff8fa0"></em></i></div>`;
+  hudMongle();
   renderQuest();
   showCoins();
   $('btn-place').setAttribute('aria-label', W.getPlace() === 'room' ? '마당으로 나가기' : '방으로 들어가기');
+}
+// 몽글 at the top middle: one cloud that fills up, the number inside it
+function hudMongle() {
+  const b = $('hud-mongle'); if (!b || !G.pet) return;
+  const v = sim.mongleNow(G.pet), f = v / sim.MONGLE.max, y = 4 + 28 * (1 - f);
+  b.innerHTML = `<svg viewBox="0 0 64 40"><defs><clipPath id="mgh-k"><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z"/></clipPath></defs><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z" class="mgh-bg"/><rect x="0" y="${y.toFixed(1)}" width="64" height="40" class="mgh-fill" clip-path="url(#mgh-k)"/><path d="M14 36a10 10 0 0 1-1-20A15 15 0 0 1 41 10a12 12 0 1 1 9 26Z" class="mgh-line"/><text x="32" y="28" text-anchor="middle">${v}</text></svg><small>몽글</small>`;
+  b.classList.toggle('full', v >= sim.MONGLE.max);
 }
 function wxText() {
   const w = W.weatherNow();
@@ -1083,16 +1091,20 @@ function startGame(fresh) {
     sim.setGrowthMode(p, pick); persist(true); hud();
   }, 1500);
   // what's new, once per version (new players skip it)
-  if (fresh) G.seenBuild = BUILD;
-  else if (G.seenBuild !== BUILD && NOTES[BUILD]) setTimeout(async () => {
+  if (fresh) { G.seenBuild = BUILD; G.seenNotes = 'new'; }
+  const noteV = NOTES[BUILD] ? BUILD : Object.keys(NOTES).sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).pop();
+  if (!fresh && G.seenBuild !== BUILD && !NOTES[BUILD] && (G.seenNotes === noteV || G.seenBuild === noteV)) G.seenBuild = BUILD; // small fix: nothing new to show
+  else if (G.seenBuild !== BUILD && NOTES[noteV]) setTimeout(async () => {
     while (!$('modal').hidden) await new Promise(r => setTimeout(r, 500)); // after any other popup
-    G.seenBuild = BUILD; persist(true);
-    await modal(`<h3>신규 업데이트 <small class="ver">v${BUILD}</small></h3><ul class="upd">${NOTES[BUILD].map(l => { const [k, ...r] = l.split(' : '); return `<li><b>${esc(k)}</b>${r.length ? ' : ' + esc(r.join(' : ')) : ''}</li>`; }).join('')}</ul>`, [['확인', 1]]);
+    G.seenBuild = BUILD; G.seenNotes = noteV; persist(true);
+    await modal(`<h3>신규 업데이트 <small class="ver">v${noteV}</small></h3><ul class="upd">${NOTES[noteV].map(l => { const [k, ...r] = l.split(' : '); return `<li><b>${esc(k)}</b>${r.length ? ' : ' + esc(r.join(' : ')) : ''}</li>`; }).join('')}</ul>`, [['확인', 1]]);
   }, 1800);
   if (G.settings.overlay && native?.canOverlay?.()) native.setOverlay(true); // keep the floating pet on after app updates
   native?.ready?.();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && sheetName === 'more') renderSheet(); });
+$('hud-mongle').onclick = () => { W.buzz(8); openSheet('day'); };
+setInterval(hudMongle, 30 * 1000);
 // new version on the web: when the player comes back to the app, load it right away (saved first)
 let verChecked = 0;
 async function checkUpdate() {

@@ -280,3 +280,13 @@ ul.upd{list-style:none;padding:0;margin:8px 0 4px;display:flex;flex-direction:co
 ul.upd li{position:relative;padding-left:16px;font-size:14px;line-height:1.45;color:#5a4a40}
 ul.upd li::before{content:'';position:absolute;left:2px;top:.55em;width:7px;height:7px;border-radius:50%;background:#ffb36b}
 ul.upd b{color:#e8835a}
+
+/* 몽글 cloud at the top middle */
+.mgh{flex:none;margin:0 auto;display:grid;justify-items:center;gap:0;padding:2px 4px 3px;border:0;background:none;filter:drop-shadow(0 2px 4px #0002)}
+.mgh svg{width:62px;height:39px;display:block}
+.mgh-bg{fill:#ffffffee}.mgh-fill{fill:#9fc3ff;transition:y .6s}.mgh-line{fill:none;stroke:#b9c8ee;stroke-width:1.8}
+.mgh text{font:800 14px/1 inherit;fill:#3e4f86;font-family:inherit}
+.mgh small{font-size:10.5px;font-weight:700;color:#5b6fa8;margin-top:-2px;background:#ffffffcc;border-radius:8px;padding:0 6px}
+.mgh.full .mgh-fill{fill:#8fb8ff}
+.mgh:active{transform:scale(.93)}
+@media (max-width:360px){.mgh svg{width:52px;height:33px}.mgh small{font-size:9.5px}}
