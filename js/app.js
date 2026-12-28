@@ -213,7 +213,12 @@ function startMission(m) {
     play: () => doCare('ball'), train: () => doCare('train'),
     pet: () => tip('☝', '아이 머리를 손가락으로 살살 왔다 갔다 문질러요. 하트가 계속 나오다 기분이 가득 차면 완료예요'),
     photo: () => { closeSheet(); toggleQuest(false); W.takePhoto(); },
-    clean: () => tip('💩', G.marks.poop.length ? '방 바닥에 있는 똥을 톡 누르면 치워져요' : '지금은 치울 똥이 없어요. 똥이 생기면 톡 눌러 치워요'),
+    clean: () => {
+      if (G.marks.poop.length) { tip('💩', '방 바닥에 있는 똥을 톡 누르면 치워져요'); return; }
+      closeSheet(); toggleQuest(false);
+      if (W.potty()) showTip('💩', '아이가 볼일을 보러 가요. 똥이 나오면 톡 눌러 치워 주세요', null, '', 6000);
+      else tip('💩', '아이가 방에 있을 때 볼일을 봐요. 방으로 돌아와서 다시 눌러 주세요');
+    },
     yard: () => { if (!G.yardOwned) { tip('🌳', '마당은 가게 > 부동산에서 열 수 있어요'); return; } closeSheet(); toggleQuest(false); W.goPlace('yard'); }
   }[m];
   if (go) go();
@@ -675,7 +680,7 @@ function questList() {
     ...(nb ? [] : [{ id: 'belly', t: '배 보여 주기', h: '아이 몸을 톡톡톡 세 번 빠르게 눌러요', done: f.belly, go: () => hint('몸(머리 말고)을 톡톡톡 빠르게 세 번 눌러 보세요') }])
   ];
   const now = [];
-  if (G.marks.poop.length) now.push({ t: '똥 치우기', h: '방 바닥의 똥을 톡 눌러요', go: () => { toggleQuest(false); hint('방 바닥에 있는 똥을 톡 누르면 치워져요'); } });
+  if (G.marks.poop.length && !(G.day.missions.includes('clean') && !G.day.done.includes('clean'))) now.push({ t: '똥 치우기', h: '방 바닥의 똥을 톡 눌러요', go: () => { toggleQuest(false); hint('방 바닥에 있는 똥을 톡 누르면 치워져요'); } });
   if (n.hunger < 40) now.push({ t: '배고파해요', h: '돌보기 → ' + (nb ? '젖병' : '밥'), go: () => openSheet('care') });
   if (!nb && n.thirst < 40) now.push({ t: '목말라해요', h: '돌보기 → 물', go: () => openSheet('care') });
   if (n.clean < 40) now.push({ t: '꼬질꼬질해요', h: '돌보기 → 목욕', go: () => openSheet('care') });
@@ -703,7 +708,7 @@ function renderQuest() {
   if (q.tut.length) { html += `<h4>처음 해 보기 (${q.tutTotal - q.tutLeft}/${q.tutTotal})</h4>`; q.tut.forEach(x => { acts.push(x.go); html += row('★', x.t, x.h, '', '', acts.length - 1); }); }
   if (q.now.length) { html += '<h4>지금 하면 좋아요</h4>'; q.now.forEach(x => { acts.push(x.go); html += row('!', x.t, x.h, '', '', acts.length - 1); }); }
   html += '<h4>오늘 미션 (하나에 +20)</h4>';
-  q.miss.forEach(m => { acts.push(() => startMission(m.id)); html += row(m.done ? '✓' : '·', m.name, m.done ? '완료' : '', m.done ? '' : '+20', m.done ? 'done' : '', acts.length - 1); });
+  q.miss.forEach(m => { acts.push(() => startMission(m.id)); html += row(m.done ? '✓' : '·', m.name, m.done ? '완료' : m.id === 'clean' ? (G.marks.poop.length ? '방 바닥의 똥을 톡 눌러요' : '아직 똥이 없어요 · 누르면 볼일 보러 가요') : '', m.done ? '' : '+20', m.done ? 'done' : '', acts.length - 1); });
   html += `<button class="pill ghost" id="q-help" style="width:100%;margin-top:4px">어떻게 하는지 보기</button>`;
   const el = $('quest'); el.innerHTML = html;
   el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { W.buzz(6); acts[+b.dataset.q](); });
@@ -1018,6 +1023,13 @@ function startGame(fresh) {
   setInterval(fetchWeather, 30 * 60 * 1000);
   snsTick(); tickOthers();
   setInterval(() => { snsTick(); tickOthers(); }, 60 * 1000);
+  // today's '똥 치우기' mission needs a poop: if there's none yet, the pet goes on its own after a little while
+  let pottyWait = 0;
+  setInterval(() => {
+    const need = G.pet && G.day.missions.includes('clean') && !G.day.done.includes('clean') && !G.marks.poop.length;
+    pottyWait = need ? pottyWait + 1 : 0;
+    if (pottyWait >= 3 && W.potty()) pottyWait = -6;
+  }, 15 * 1000);
   setInterval(() => { const r = sim.tick(G); if (r.poops) W.addPoops(r.poops); const nd2 = sim.newDay(G); if (nd2) { coinFx(nd2.gift); toast(`새 하루! 첫 인사 +${nd2.gift}`); } hud(); wxText(); persist(); }, 60 * 1000);
   setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);
   if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); G.firsts.howto = Date.now(); persist(); tipLast = 0; tipTick(); }, 600);

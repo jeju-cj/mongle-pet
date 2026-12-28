@@ -1106,6 +1106,8 @@ export function stopCare() { if (act && (act.kind === 'bath' || act.kind === 'br
 function syncMarks() {
   while (marksG.children.length) marksG.remove(marksG.children[0]);
   if (place !== 'room') return;
+  // anything left under furniture or outside a room that changed size is moved to where it can be seen and tapped
+  for (const m of [...G.marks.poop, ...G.marks.toys]) if (blocked(m.x, m.z, 0.05)) { const f = freeSpot(); m.x = f.x; m.z = f.z; }
   for (const m of G.marks.poop) marksG.add(poopMesh(m));
   for (const m of G.marks.prints) marksG.add(printMesh(m));
   for (const m of G.marks.toys) marksG.add(toyMesh(m));
@@ -1130,6 +1132,20 @@ function toyMesh(m) {
   const b = ball([0xff6f61, 0xffd34d, 0x7ad3a8][m.c || 0], 0.09); b.position.y = 0.09; g.add(b);
   g.userData.mark = { kind: 'toy', ref: m }; g.traverse(o => { o.userData.markG = g; });
   return g;
+}
+// the pet needs to go: walks off to a free spot, squats a moment, and a poop appears behind it
+export function potty() {
+  if (!pet || act || mode !== 'care' || place !== 'room' || G.marks.poop.length >= 4) return false;
+  const P = pet, drop = () => {
+    const b = { x: P.root.position.x - Math.sin(P.root.rotation.y) * 0.38 * P.scale, z: P.root.position.z - Math.cos(P.root.rotation.y) * 0.38 * P.scale };
+    const spot = blocked(b.x, b.z, 0.05) ? freeSpot() : b;
+    G.marks.poop.push(spot); syncMarks(); persist(); sfx.pop();
+    say(P.cat ? '시원하다냥' : '휴~ 시원해', 1800); H0.onPotty?.();
+  };
+  if (P.newborn) { say('끙…', 1400); setTimeout(drop, 1400); return true; }
+  const f = freeSpot();
+  goTo(f.x, f.z, () => { ai.mode = 'sit'; ai.t = 2.2; say('끙…', 1500); setTimeout(drop, 1500); }, 0.8);
+  return true;
 }
 export function addPoops(n) {
   for (let i = 0; i < n && G.marks.poop.length < 4; i++) { const s = freeSpot(); G.marks.poop.push({ x: s.x, z: s.z }); }
