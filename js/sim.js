@@ -181,6 +181,10 @@ function failLine(a, p) {
 }
 
 // do one real-time slot now (아침/점심/저녁/밤): returns null if this slot is closed or already done
+// a very happy pet (hardly any stress, not hungry, thirsty or bored) gets double from an activity
+export function moodGreat(p) { return p.hidden.stress <= 6 && (p.hidden.bond || 0) >= 30 && ['hunger', 'thirst', 'bored'].every(k => p.needs[k] >= 70); }
+// the double counts once per time slot
+export function greatNow(p, now = new Date()) { const sc = schedToday(p); return moodGreat(p) && !(sc.great || [])[slotNow(now)]; }
 export function runSlot(S, actId, now = new Date()) {
   const p = S.pet, sc = schedToday(p), i = slotNow(now);
   const a = ACTS.find(x => x.id === actId); if (!a) return null;
@@ -191,9 +195,11 @@ export function runSlot(S, actId, now = new Date()) {
   if (cost) { p.mongle.v -= cost; }
   // extra activities: a little less effect, and less again when repeating the same one in this slot
   const reps = sc.extra[i].filter(x => x === a.id).length + (sc.done[i] === a.id ? 1 : 0);
-  const power = first ? 1 : 0.7 * Math.pow(0.6, reps);
+  const great = greatNow(p, now);
+  if (great) { sc.great = sc.great || [false, false, false, false]; sc.great[i] = true; }
+  const power = (first ? 1 : 0.7 * Math.pow(0.6, reps)) * (great ? 2 : 1);
   const result = runAct(S, a, power);
-  const out = { result, slot: i, first, cost, mongle: mongleNow(p, now.getTime()), stageUp: null, event: null, contest: null, ending: null };
+  const out = { result, slot: i, first, cost, great, mongle: mongleNow(p, now.getTime()), stageUp: null, event: null, contest: null, ending: null };
   if (!first) { sc.extra[i].push(a.id); return out; }
   sc.done[i] = a.id;
   const beforeStage = stageOf(p.week);

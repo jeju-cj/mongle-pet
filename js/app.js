@@ -8,6 +8,7 @@ import * as sim from './sim.js';
 import * as W from './world.js';
 import { portrait, petSprites, facePortrait } from './sprites.js';
 import * as SNS from './sns.js';
+import { playScene } from './scene.js';
 import * as D from './design.js';
 
 const $ = id => document.getElementById(id);
@@ -136,12 +137,16 @@ function miniCoins(g, win, r) { // how many game coins one round is worth (norma
 function petSpriteSet(p, wear) {
   try { return petSprites(p.sp, p.breed, { coat: p.coat, eye: p.eye, g: Math.max(0.3, Math.min(1, 0.3 + p.week / 74)), weight: p.hidden.weight, outfit: wear || {} }); } catch (e) { return null; }
 }
+function petSpritesNow() { // the current pet's pictures, made once and reused while nothing about the pet changed
+  const p = G.pet, key = [p.id, p.week, p.breed, p.coat, JSON.stringify(G.wardrobe.wearing)].join('|');
+  if (miniSpritesKey !== key) { miniSprites = petSpriteSet(p, G.wardrobe.wearing); miniSpritesKey = key; }
+  return miniSprites;
+}
 function openMini(id) {
   const p = G.pet;
   if (stageOf(p.week).id === 'newborn') { showTip('💤', `갓난아기는 아직 놀이터에 못 가요. 일과를 ${toStage()}번 더 하면 갈 수 있어요`, () => openSheet('day'), '하루 일과', 5000); return; }
   closeSheet();
-  const key = [p.id, p.week, p.breed, p.coat, JSON.stringify(G.wardrobe.wearing)].join('|');
-  if (miniSpritesKey !== key) { miniSprites = petSpriteSet(p, G.wardrobe.wearing); miniSpritesKey = key; }
+  petSpritesNow();
   miniEl = document.createElement('div'); miniEl.className = 'mini-wrap';
   miniEl.innerHTML = `<iframe src="mini/index.html?g=${id}&v=${BUILD}" title="미니게임" allow="autoplay"></iframe>`;
   document.body.appendChild(miniEl);
@@ -170,7 +175,9 @@ addEventListener('message', e => {
   } else if (d.t === 'close') closeMini();
 });
 // attendance stamp card (7 days)
+const whenFree = async () => { while (!$('modal').hidden) await new Promise(r => setTimeout(r, 400)); }; // start popups one at a time
 async function attendCard(nd) {
+  await whenFree();
   coinFx(nd.gift); W.buzz([10, 30, 20]);
   const day = ((nd.streak - 1) % 7) + 1, wk = Math.floor((nd.streak - 1) / 7);
   const stamps = sim.ATTEND.map((v, i) => { const amt = v + Math.min(50, 10 * wk); return `<div class="st ${i + 1 < day ? 'got' : i + 1 === day ? 'got now' : ''} ${i === 6 ? 'big' : ''}"><small>${i + 1}일</small><b>${i + 1 <= day ? '🐾' : won(amt)}</b>${i + 1 === day ? `<em>+${won(amt)}</em>` : ''}</div>`; }).join('');
@@ -366,6 +373,7 @@ function dayHtml() {
   const earn = a => a.earn ? ` · 코인 +${a.earn[0]}~${a.earn[1]}` : '';
   return `<p class="label">${free ? `지금은 <b>${sim.SLOTS[cur].name}</b> 시간이에요. 첫 활동은 무료예요.` : `${sim.SLOTS[cur].name} 첫 활동을 했어요. 몽글이 있으면 더 할 수 있어요.`}</p>
   ${mongleHtml(mg)}
+  ${sim.greatNow(p) ? '<p class="great">기분 최고! 지금 하는 활동 하나는 효과와 보상이 2배예요</p>' : ''}
   <div class="slots s4">${sim.SLOTS.map(slotCard).join('')}</div>
   <p class="label">스트레스 ${Math.round(p.hidden.stress)} · 몽글은 1시간에 ${sim.MONGLE.perHour}씩, 밤에는 더 빨리 차요 · 같은 활동을 또 하면 효과가 줄어요${night ? ' · 밤에는 쉬는 일만 할 수 있어요' : ''}</p>
   ${kinds.map(k => { const l = list.filter(a => a.kind === k); if (!l.length) return ''; return `<p class="label">${k}</p>` + l.map(a => `<button class="act ${!free && sim.mongleCost(a, G.pet) > mg ? 'off' : ''}" data-act="${a.id}"><b>${esc(a.name)}</b><span>${esc((fx(a) || '푹 쉬어요') + earn(a))}</span>${tag(a)}</button>`).join(''); }).join('')}`;
@@ -379,8 +387,17 @@ async function runSlotUI(actId, el) {
   const r = out.result;
   W.trick(r.act.scene === 'walk' ? 'sniff' : r.act.scene === 'sleep' ? 'yawn' : r.act.scene, 2.5);
   if (r.coins) coinFx(r.coins);
-  const head = `${sim.SLOTS[out.slot].name} · ${esc(r.act.name)}${out.first ? ' <small class="free">무료</small>' : ''}`;
-  await modal(`<h3>${head}</h3><p>${esc(r.line)}</p><div class="gains">${Object.entries(r.gains).map(([k, v]) => `<span class="${v < 0 ? 'minus' : ''}">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : ''}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}${out.cost ? `<span class="minus">몽글 −${out.cost}</span>` : ''}</div>${mongleHtml(out.mongle, true)}`, [['좋아요', 1]]);
+  const head = `${sim.SLOTS[out.slot].name} · ${esc(r.act.name)}${out.first ? ' <small class="free">무료</small>' : ''}${out.great ? ' <small class="x2">기분 최고 ×2</small>' : ''}`;
+  const gainsHtml = `<div class="gains">${Object.entries(r.gains).map(([k, v], i) => `<span class="${v < 0 ? 'minus' : ''}" style="animation-delay:${i * 0.12}s">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : 'coin'}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}${out.cost ? `<span class="minus">몽글 −${out.cost}</span>` : ''}</div>`;
+  const shown = modal(`<h3>${head}</h3><canvas class="actscene" id="act-cv"></canvas><div id="act-res" class="actres wait"><p>${esc(r.line)}</p>${gainsHtml}${mongleHtml(out.mongle, true)}</div>`, [['좋아요', 1]]);
+  const cvEl = $('act-cv');
+  let sc = null;
+  if (cvEl && cvEl.getContext) {
+    try { sc = playScene(cvEl, r.act, petSpritesNow(), { great: out.great, fail: !r.ok }); } catch (e) { sc = null; }
+    if (!sc) { const res = $('act-res'); if (res) res.classList.remove('wait'); cvEl.remove(); }
+    else sc.done.then(() => { const res = $('act-res'); if (res) { res.classList.remove('wait'); res.classList.add('show'); } if (out.great) W.buzz([20, 40, 20, 40, 60]); else W.buzz(12); });
+  } else { const res = $('act-res'); if (res) res.classList.remove('wait'); }
+  await shown; sc?.skip();
   showCoins(); W.rebuildPet(); hud();
   if (out.stageUp) {
     W.say('쑥 자랐어요!');
@@ -1189,6 +1206,7 @@ function startGame(fresh) {
   if (fresh || !G.firsts.howto) setTimeout(async () => { if (fresh) await modal(`<h3>${esc(josa(p.name, '이', '가'))} 왔어요!</h3><p>아직 눈도 못 뜬 갓난아기예요. 하루 대부분 자니까 젖병을 주고 하루 일과를 짜 주세요. 집은 텅 비어 있으니 코인을 모아 하나씩 채워 가요.</p>`, [['잘 부탁해', 1]]); G.firsts.howto = Date.now(); persist(); tipLast = 0; tipTick(); }, 600);
   else if (nd) setTimeout(() => attendCard(nd), 1200);
   if (!fresh && !p.modeDays) setTimeout(async () => { // pets from before modes existed
+    await whenFree();
     const pick = await modal(`<h3>키우기 모드가 생겼어요</h3><p>${esc(josa(p.name, '이', '가'))} 1살이 될 때까지 걸리는 진짜 시간을 골라 주세요. 지금까지 자란 만큼은 그대로예요.</p>`, sim.MODES.map(m => [`${m.name} · ${m.sub}`, m.days]));
     sim.setGrowthMode(p, pick); persist(true); hud();
   }, 1500);

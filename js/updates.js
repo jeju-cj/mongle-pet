@@ -1,7 +1,13 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '0.9.2';
+export const BUILD = '0.9.3';
 export const NOTES = {
+  '0.9.3': [
+    '오류수정 : 앱을 켜면 빈 펫스타그램 창이 떠서 화면이 막히던 문제',
+    '활동 장면 : 하루 일과 활동을 하면 우리 아이가 직접 하는 장면이 나와요',
+    '하루 일과 : 기분이 최고일 때(스트레스 거의 없고 배·물·놀이가 넉넉할 때) 활동 하나는 보상 2배',
+    '펫스타그램 : 오른쪽 위 버튼, 떠 있는 창 / 청소년·어른 새 활동 17가지'
+  ],
   '0.9.2': [
     '펫스타그램 : 오른쪽 위 펫스타 버튼을 누르면 떠 있는 창으로 열려요 (더보기에서는 처음 열 때만)',
     '활동 추가 : 청소년·어른이 되면 새 활동이 열려요 (교실·나들이·아르바이트 17가지)',

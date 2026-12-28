@@ -1,7 +1,7 @@
 // 몽글펫 offline cache: app files are cached on first visit so the game opens without internet.
-const V = 'monglepet-0.9.2';
+const V = 'monglepet-0.9.3';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
-  'js/app.js', 'js/world.js', 'js/model.js', 'js/room.js', 'js/lib.js', 'js/data.js', 'js/save.js', 'js/sim.js', 'js/sprites.js', 'js/sns.js', 'js/design.js', 'js/updates.js',
+  'js/app.js', 'js/world.js', 'js/model.js', 'js/room.js', 'js/lib.js', 'js/data.js', 'js/save.js', 'js/sim.js', 'js/sprites.js', 'js/sns.js', 'js/design.js', 'js/updates.js', 'js/scene.js',
   'js/vendor/three.module.min.js', 'js/vendor/RoomEnvironment.js',
   'mini/index.html', 'mini/mini.css', 'mini/mini.js', 'mini/util.js', 'mini/pix.js', 'mini/music.js', 'mini/input.js', 'mini/games/bread.js', 'mini/games/race.js', 'mini/games/sky.js', 'mini/games/treat.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
