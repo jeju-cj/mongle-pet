@@ -1363,25 +1363,26 @@ function autoShot() {
   const d = new Date().toDateString(); if (autoShotDay === d) return; autoShotDay = d;
   setTimeout(() => { renderer.render(scene, camera); try { H0.onAutoShot?.(canvas.toDataURL('image/jpeg', 0.7)); } catch (e) { /* ignore */ } }, 400);
 }
-// sounds while walking: soft, squishy paw pats (not clicks)
+// sounds while walking: little soft paw slaps, '촵 촵 촵'
 function pawPat(k) {
   const a = audio(); if (!a) return;
-  const t = a.currentTime, f = (pet?.cat ? 150 : 125) * (0.9 + Math.random() * 0.2), v = 0.05 * k;
-  const o = a.createOscillator(), g = a.createGain(), lp = a.createBiquadFilter();
-  o.type = 'sine'; o.frequency.setValueAtTime(f * 1.5, t); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.07);
-  lp.type = 'lowpass'; lp.frequency.value = 520;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-  o.connect(lp).connect(g).connect(a.destination); o.start(t); o.stop(t + 0.11);
-  // a whisper of fur on the floor
-  const len = Math.floor(a.sampleRate * 0.05), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len);
-  const src = a.createBufferSource(), nf = a.createBiquadFilter(), ng = a.createGain();
-  src.buffer = buf; nf.type = 'lowpass'; nf.frequency.value = 900; ng.gain.value = 0.012 * k;
-  src.connect(nf).connect(ng).connect(a.destination); src.start(t);
+  const t = a.currentTime, jit = 0.9 + Math.random() * 0.2;
+  // '촵': a short wet slap of noise (the 'ch'), then a soft body (the 'ap')
+  const len = Math.floor(a.sampleRate * 0.075), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) { const u = i / len; d[i] = (Math.random() * 2 - 1) * (u < 0.04 ? u / 0.04 : Math.pow(1 - u, 2.4)); }
+  const src = a.createBufferSource(), bp = a.createBiquadFilter(), ng = a.createGain();
+  src.buffer = buf; bp.type = 'bandpass'; bp.Q.value = 1.4;
+  bp.frequency.setValueAtTime(2300 * jit, t); bp.frequency.exponentialRampToValueAtTime(900 * jit, t + 0.06);
+  ng.gain.value = 0.11 * k;
+  src.connect(bp).connect(ng).connect(a.destination); src.start(t);
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime((pet?.cat ? 320 : 260) * jit, t + 0.005); o.frequency.exponentialRampToValueAtTime(150 * jit, t + 0.07);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * k, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.1);
 }
 function stepSound(dt) {
   if (ai.mode !== 'walk' || !pet || place !== 'room' || RM.floor === 'carpet') return;
-  ai.stepAcc = (ai.stepAcc || 0) + dt * Math.min(2.5, ai.speed || 1) * 2.4;
-  if (ai.stepAcc > 1) { ai.stepAcc = 0; ai.stepLR = !ai.stepLR; pawPat(ai.stepLR ? 1 : 0.7); }
+  ai.stepAcc = (ai.stepAcc || 0) + dt * Math.min(2.5, ai.speed || 1) * 3.2;
+  if (ai.stepAcc > 1) { ai.stepAcc = 0; ai.stepLR = !ai.stepLR; pawPat(ai.stepLR ? 1 : 0.75); }
 }
 export function petMoodPose() { return { stress: G.pet.hidden.stress, bored: G.pet.needs.bored }; }
