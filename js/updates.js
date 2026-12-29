@@ -1,7 +1,11 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.1';
+export const BUILD = '1.0.2';
 export const NOTES = {
+  '1.0.2': [
+    '꾸미기 개선 : 리본이 진짜 리본 모양으로 크게 바뀌었어요 (털에 묻히지 않고 머리 위에 또렷하게)',
+    '소리 변경 : 걸을 때 딸깍 소리 대신 말랑한 발소리'
+  ],
   '1.0.1': [
     '소리 변경 : 걸을 때 나던 딸깍딸깍 기계 소리를 말랑하고 부드러운 발소리로 바꿨어요'
   ],

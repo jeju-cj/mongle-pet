@@ -370,7 +370,7 @@ export function applyPose(P, sit, lie, walk, walkAmp, gait = 0) {
 
 // ---------- clothes & accessories ----------
 export const WEAR = [
-  { id: 'ribbon', slot: 'head', name: '리본', price: 60, color: 0xff6f8a },
+  { id: 'ribbon', slot: 'head', name: '리본', price: 60, color: 0xff4f80 },
   { id: 'tag', slot: 'neck', name: '이름표', price: 80, color: 0xffd34d },
   { id: 'scarf', slot: 'neck', name: '반다나', price: 120, color: 0x3a7bd5 },
   { id: 'glasses', slot: 'face', name: '동글 안경', price: 150, color: 0x3a2622 },
@@ -389,8 +389,18 @@ function dressUp(P, outfit) {
   if (head) {
     const g = new THREE.Group(); g.position.set(0, headR * 0.86, -headR * 0.05);
     if (head.id === 'ribbon') {
-      for (const s of [-1, 1]) { const w = ball(head.color, headR * 0.16, headR * 0.11, headR * 0.07); w.position.x = s * headR * 0.15; w.rotation.z = s * 0.4; g.add(w); }
-      g.add(ball(head.color, headR * 0.07)); g.position.set(headR * 0.35, headR * 0.78, headR * 0.1); g.rotation.z = -0.35;
+      // a big bow that sits on top of the fur: two puffy loops, a knot, two tails, white polka dots
+      const dark = new THREE.Color(head.color).multiplyScalar(0.72).getHex();
+      for (const s of [-1, 1]) {
+        const loop = new THREE.Group(); loop.position.x = s * headR * 0.3; loop.rotation.z = s * 0.32;
+        loop.add(ball(head.color, headR * 0.32, headR * 0.23, headR * 0.13));
+        const fold = ball(dark, headR * 0.1, headR * 0.12, headR * 0.1); fold.position.x = -s * headR * 0.2; loop.add(fold);
+        for (const [dx, dy] of [[0.12, 0.08], [0.02, -0.1], [0.2, -0.06]]) { const dot = ball(0xffffff, headR * 0.045, headR * 0.045, headR * 0.02, { lo: true }); dot.position.set(s * headR * dx, headR * dy, headR * 0.12); loop.add(dot); }
+        g.add(loop);
+        const tail = ball(head.color, headR * 0.08, headR * 0.22, headR * 0.05); tail.position.set(s * headR * 0.1, -headR * 0.2, headR * 0.02); tail.rotation.z = s * 0.35; g.add(tail);
+      }
+      const knot = ball(dark, headR * 0.12, headR * 0.13, headR * 0.12); knot.position.z = headR * 0.03; g.add(knot);
+      g.position.set(headR * 0.38, headR * 1.06, headR * 0.12); g.rotation.set(0.25, 0.1, -0.3); g.scale.setScalar(1.45);
     } else if (head.id === 'beanie') {
       const cap = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.82, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat(head.color)); cap.castShadow = true;
       const rim = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.8, headR * 0.1, 10, 32), mat(0xffffff)); rim.rotation.x = Math.PI / 2;
