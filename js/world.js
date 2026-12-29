@@ -876,7 +876,6 @@ function applyTimeLight() {
   amb.intensity = base.amb * (phase === 'night' ? 0.45 : 1);
   scene.environment = S.look === 'C' ? null : envTex;
   renderer.toneMappingExposure = phase === 'night' ? 0.85 : 1;
-  roomFur.set(phase === 'night' ? 0x7a86b8 : phase === 'evening' ? 0xf2c9a4 : 0xffffff); if (weather !== 'clear') roomFur.multiplyScalar(0.88);
   furn.traverse(o => { if (o.isPointLight) o.intensity = lamp; });
   stageEl.dataset.time = phase; stageEl.dataset.wx = weather;
   const key = phase + weather;
@@ -956,7 +955,7 @@ function tick() {
   if (shell?.userData.duck) { shell.userData.duck.position.y = 0.2 + Math.sin(wx.t * 2) * 0.02; shell.userData.duck.rotation.y = wx.t * 0.4; }
   updateCamera(dt);
   placeRotUi();
-  if (!paused) { FUR_LIGHT.value.copy(roomFur); renderer.render(scene, camera); }
+  if (!paused) { FUR_LIGHT.value.setRGB(1, 1, 1); renderer.render(scene, camera); }
   requestAnimationFrame(tick);
 }
 

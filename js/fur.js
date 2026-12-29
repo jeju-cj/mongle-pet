@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { SPH, SPH_LO } from './lib.js';
 // shells light themselves, so the room's time of day is passed in here (day white, evening warm, night blue)
 export const FUR_LIGHT = { value: new THREE.Color(1, 1, 1) };
+const SPH_MID = new THREE.SphereGeometry(1, 30, 22); // fine enough that no facets show through the fluff
 
 const vert = `
 uniform float uT; uniform float uLen; uniform vec3 uS; uniform float uDens; uniform float uDroop;
@@ -37,19 +38,20 @@ void main(){
     if (d < best) { best = d; len = h.z; }
   }
   // soft clumps: hair grows in gentle tufts, so lengths vary smoothly over the coat
-  float clump = vnoise(vQ * 0.12);
-  len = 0.62 + 0.38 * mix(len, clump, 0.65);
+  vec3 q = vec3(0.8 * vQ.x + 0.6 * vQ.z, vQ.y * 0.93 + vQ.x * 0.37, 0.6 * vQ.x - 0.8 * vQ.z) * 0.07; // turned so no grid shows
+  float clump = 0.5 * vnoise(q) + 0.5 * vnoise(q * 2.3 + 7.1);
+  len = 0.66 + 0.34 * mix(len, clump, 0.3);
   if (vT > len) discard;
-  float r = mix(0.72, 0.12, vT / len);
+  float r = mix(0.5, 0.08, vT / len);
   float a = 1.0 - smoothstep(r - uSoft, r + uSoft, best);
   float ndv = abs(dot(normalize(vN), normalize(vV)));
   a *= mix(1.0, pow(1.0 - ndv, 1.6) * 1.6, uRim);
   if (a < 0.03) discard;
   vec3 N = normalize(vN);
   vec3 L = normalize(vec3(-0.45, 0.8, 0.6));
-  float lam = 0.45 + 0.55 * max(dot(N, L), 0.0);
+  float lam = 0.72 + 0.38 * max(dot(N, L), 0.0);
   float sky = 0.8 + 0.2 * N.y;
-  float ao = mix(0.45, 1.0, smoothstep(0.0, 0.8, vT));
+  float ao = mix(0.82, 1.0, smoothstep(0.0, 0.7, vT));
   vec3 col = mix(uColor, uTip, vT * 0.55) * lam * sky * ao;
   // light glowing through the fur tips at the edges (warm back light)
   col += uTip * pow(1.0 - ndv, 2.5) * 0.55 * vT;
@@ -68,9 +70,10 @@ export function tidyShells(mesh, color, o = {}) {
     const m = new THREE.ShaderMaterial({
       uniforms: { uT: { value: i / n }, uLen: { value: len }, uS: { value: local }, uDens: { value: dens }, uDroop: { value: o.droop ?? 0.35 },
         uColor: { value: base }, uTip: { value: tip }, uRim: { value: o.rim ? 1 : 0 }, uSoft: { value: o.soft ?? 0.2 }, uLight: FUR_LIGHT },
-      vertexShader: vert, fragmentShader: frag, transparent: false, alphaToCoverage: true
+      vertexShader: vert, fragmentShader: frag, transparent: true, depthWrite: false
     });
-    const s = new THREE.Mesh(mesh.geometry === SPH ? SPH_LO : mesh.geometry, m); s.userData.noOutline = true; s.raycast = () => {};
+    // soft blended layers drawn inside-out (all first layers, then all second layers...): smooth on phones, no dither grain
+    const s = new THREE.Mesh(mesh.geometry === SPH || mesh.geometry === SPH_LO ? SPH_MID : mesh.geometry, m); s.userData.noOutline = true; s.raycast = () => {}; s.renderOrder = 10 + i;
     mesh.add(s);
   }
 }

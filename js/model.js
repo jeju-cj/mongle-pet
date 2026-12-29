@@ -48,7 +48,7 @@ function arcTube(points, r, color) {
 // opts: { coat: index, eye: index, g: growth 0..1 override, weight: 0..1 (0.5 normal), dirt: 0..1, old: 0..1, outfit: {head, neck, body, face} }
 // the 'AI 강아지' look (picked Dec 30): rounder head, bigger glossy eyes, plump body, short thick legs, fluffy paws
 const AI_K = { head: 1.06, eye: 1.22, snout: 1.1, cheek: 1.12, blush: 0.6, mw: 1.05, legW: 1.35, paw: 1.3, plump: 1.1, leg: 1.05 };
-const AI_FUR = { shiba: { len: 0.035, dens: 170 }, maltese: { len: 0.075, dens: 120, droop: 0.55 }, pom: { len: 0.07, dens: 130, droop: 0.4 }, poodle: { len: 0.06, dens: 150, droop: 0.12 }, cheese: { len: 0.04, dens: 160 } };
+const AI_FUR = { shiba: { len: 0.035, dens: 210 }, maltese: { len: 0.075, dens: 150, droop: 0.55 }, pom: { len: 0.07, dens: 160, droop: 0.4 }, poodle: { len: 0.06, dens: 180, droop: 0.12 }, cheese: { len: 0.04, dens: 200 } };
 export function buildPet(sp, breedId, stageId, opts = {}) {
   const ai = opts.ai !== false && LOOK.id !== 'C';
   const K = Object.assign({ legW: 1, paw: 1, plump: 1, head: 1, leg: 1, body: 1, snout: 1, eye: 1, blush: 1, cheek: 1, mw: 1, ear: 1, neck: 0, fur: 1 }, ai ? AI_K : {}, opts.K || {});

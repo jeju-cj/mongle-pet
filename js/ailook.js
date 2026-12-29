@@ -16,8 +16,8 @@ function irisTex(color) {
 export function aiLook(P, breed, o = {}) {
   // coat: a soft matte undercoat and clean tapered fluff over it
   for (const [m, c] of P.fur) {
-    velvet(m, new THREE.Color(c).multiplyScalar(0.9).getHex());
-    tidyShells(m, c, { len: o.len ?? 0.04, dens: o.dens ?? 150, shells: o.shells ?? 12, droop: o.droop ?? 0.3, soft: o.soft ?? 0.3 });
+    velvet(m, c);
+    tidyShells(m, c, { len: o.len ?? 0.04, dens: o.dens ?? 190, shells: o.shells ?? 12, droop: o.droop ?? 0.3, soft: o.soft ?? 0.3 });
   }
   // eyes: deep glossy eyes with a detailed iris, a clear cornea and big catchlights
   const eyeColor = P.breed.eye || 0x6a3a1c;

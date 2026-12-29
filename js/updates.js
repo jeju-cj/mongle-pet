@@ -1,7 +1,11 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.5';
+export const BUILD = '1.0.6';
 export const NOTES = {
+  '1.0.6': [
+    '오류수정 : 밤에 털이 보라색으로 보이던 문제 - 이제 언제나 원래 털 색이에요',
+    '털 개선 : 자글자글하던 털을 매끈하고 보송하게, 흰 털이 회색으로 보이지 않게 고쳤어요'
+  ],
   '1.0.5': [
     '새 모습 : 우리 아이가 새 모습이 됐어요 - 크고 반짝이는 눈, 촘촘하고 보송한 솜털, 촉촉한 코, 통통한 몸, 짧고 굵은 다리, 털 난 발과 분홍 젤리 발바닥',
     '위젯 : 바탕화면 펫과 위젯도 새 모습으로 바뀌어요',
