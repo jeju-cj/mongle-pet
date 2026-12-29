@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { LOOK, mat, ball, lerp } from './lib.js';
 import { BREEDS, buildPet, applyPose, strideLen } from './model.js';
-import { ROOM, WALLS, FLOORS, CATALOG, buildShell, buildYard, makeFurniture } from './room.js';
+import { ROOM, WALLS, FLOORS, CATALOG, buildShell, buildYard, makeFurniture, applyTint } from './room.js';
 import { stageOf, growthOf } from './data.js';
 
 LOOK.id = 'A';
@@ -335,10 +335,15 @@ canvas.addEventListener('pointerdown', e => {
   audio(); setNdc(e);
   canvas.setPointerCapture?.(e.pointerId);
   look.x = ndc.x; look.y = ndc.y;
+  if (fmOpen && mode !== 'deco') { // the furniture menu is up: drag moves the item, any other tap just closes it
+    const f = hitFurniture();
+    if (fmMove || f === selected) { drag = { kind: 'move', f: selected, moved: false }; buzz(6); return; }
+    closeFm(); drag = { kind: 'none' }; return;
+  }
   if (mode === 'deco') {
     const f = hitFurniture();
-    if (f) { selected = f; markSelected(); drag = { kind: 'move', f, moved: false }; sfx.pop(); buzz(8); return; }
-    selected = null; markSelected();
+    if (f) { openFm(f, true); drag = { kind: 'move', f, moved: false }; sfx.pop(); buzz(8); return; }
+    selected = null; markSelected(); closeFm();
   } else {
     const mk = hitMark();
     if (mk && !(act && (act.kind === 'bath' || act.kind === 'brush'))) { cleanMark(mk); return; }
@@ -364,6 +369,10 @@ canvas.addEventListener('pointerdown', e => {
     }
   }
   drag = { kind: 'orbit', x: e.clientX, y: e.clientY };
+  if (mode === 'care' && !act) { // press and hold a piece of furniture: its menu pops up over it
+    const f = hitFurniture();
+    if (f) { drag.lp = { f, x: e.clientX, y: e.clientY, timer: setTimeout(() => { if (drag?.lp?.f === f) { openFm(f); drag = { kind: 'move', f, moved: false }; } }, 430) }; f.userData.press = 1; }
+  }
 });
 canvas.addEventListener('pointermove', e => {
   if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -372,6 +381,7 @@ canvas.addEventListener('pointermove', e => {
   setNdc(e); look.x = ndc.x; look.y = ndc.y;
   if (!drag) return;
   if (drag.kind === 'orbit') {
+    if (drag.lp && Math.hypot(e.clientX - drag.lp.x, e.clientY - drag.lp.y) > 12) { clearTimeout(drag.lp.timer); drag.lp.f.userData.press = 0; drag.lp.f.scale.setScalar(1); drag.lp = null; }
     cam.yaw = Math.max(-0.2, Math.min(1.75, cam.yaw - (e.clientX - drag.x) * 0.006));
     drag.x = e.clientX; drag.y = e.clientY;
   } else if (drag.kind === 'move') {
@@ -402,7 +412,9 @@ function endDrag() {
     const it = drag.f.userData.item; it.x = drag.f.position.x; it.z = drag.f.position.z;
     if (drag.moved) { sfx.place(); burst(drag.f.position.clone().add(new THREE.Vector3(0, 0.1, 0)), starTex, 5, 0.6, 0.15); }
     persist();
+    if (fmOpen) { fmMove = false; fm.classList.remove('moving'); }
   }
+  if (drag?.lp) { clearTimeout(drag.lp.timer); drag.lp.f.userData.press = 0; drag.lp.f.scale.setScalar(1); }
   drag = null;
 }
 const liftPointer = e => { touches.delete(e.pointerId); if (drag?.kind === 'pinch') { if (touches.size < 2) drag = null; return; } endDrag(); };
@@ -680,6 +692,7 @@ function markSelected() {
   selected.add(selRing);
 }
 export function setMode(m) {
+  if (m !== mode) closeFm();
   mode = m;
   if (m === 'care') { selected = null; markSelected(); }
   else { clearProp(); act = null; ai.mode = 'idle'; ai.t = 2; }
@@ -722,25 +735,78 @@ export function rotateSel(dir) {
   it.rot = (((it.rot || 0) + dir * Math.PI / 4) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
   selected.userData.spin = 0.35; persist(); sfx.pop(); buzz(6);
 }
-document.getElementById('rot-r').onclick = () => rotateSel(-1);
-document.getElementById('rot-l').onclick = () => rotateSel(1);
-const rotUi = document.getElementById('rotui');
+// ---------- furniture menu: a half ring of round buttons over the item (long press in the room, tap in 꾸미기) ----------
+const fm = document.getElementById('fmenu');
+let fmOpen = false, fmMove = false, fmTop = 0.6;
+const SWATCH = [null, 0xff8fb0, 0xffc861, 0x8fd98a, 0x7cc8f2, 0xb69cf0, 0xf4f1ea, 0x6b5a52];
+function openFm(f, quiet) {
+  selected = f; markSelected(); fmOpen = true; fmMove = false; f.userData.press = 0; f.scale.setScalar(1);
+  fmTop = new THREE.Box3().setFromObject(f).max.y;
+  fm.querySelector('.fm-sw').hidden = true; fm.classList.remove('moving');
+  fm.hidden = false; fm.classList.remove('show'); void fm.offsetWidth; fm.classList.add('show');
+  fm.querySelector('.fm-name').textContent = f.userData.def.name;
+  if (!quiet) { buzz([14, 40, 10]); sfx.pop(); f.userData.spin = 0.35; }
+}
+export function closeFm() {
+  if (!fmOpen) return; fmOpen = false; fmMove = false; fm.hidden = true;
+  if (mode === 'care') { selected = null; markSelected(); }
+}
 function placeRotUi() {
-  if (mode !== 'deco' || !selected || drag?.kind === 'move') { rotUi.hidden = true; return; }
-  const p = selected.position.clone(); p.y = 0.15;
-  p.project(camera);
+  if (!fmOpen || !selected || drag?.kind === 'move' || !selected.parent) { fm.style.visibility = 'hidden'; if (fmOpen && !selected?.parent) closeFm(); return; }
+  const p = selected.position.clone(); p.y = fmTop + 0.05; p.project(camera);
   const w = stageEl.clientWidth, h = stageEl.clientHeight;
-  const x = (p.x + 1) / 2 * w, y = (1 - (p.y + 1) / 2) * h;
-  const sp = Math.max(70, selected.userData.def.r * 150 / Math.max(1, cam.r / 6));
-  rotUi.style.setProperty('--x', x + 'px'); rotUi.style.setProperty('--y', y + 'px'); rotUi.style.setProperty('--sp', sp + 'px');
-  rotUi.hidden = false;
+  const x = Math.max(150, Math.min(w - 150, (p.x + 1) / 2 * w)), y = Math.max(130, Math.min(h - 20, (1 - (p.y + 1) / 2) * h));
+  fm.style.setProperty('--x', x + 'px'); fm.style.setProperty('--y', y + 'px'); fm.style.visibility = 'visible';
+}
+fm.addEventListener('pointerdown', e => e.stopPropagation());
+if (location.search.includes('debug')) window.__furnXY = uid => { const f = furn.children.find(x => x.userData.item.uid === uid); if (!f) return null; const p = f.position.clone(); p.y = 0.25; p.project(camera); const r = canvas.getBoundingClientRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - (p.y + 1) / 2) * r.height }; };
+fm.querySelectorAll('[data-fm]').forEach(b => b.onclick = () => {
+  const k = b.dataset.fm; buzz(8);
+  b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit');
+  if (k === 'rl') rotateSel(1);
+  else if (k === 'rr') rotateSel(-1);
+  else if (k === 'move') { fmMove = true; fm.classList.add('moving'); say('끌어서 옮겨요'); sfx.pop(); }
+  else if (k === 'color') { const sw = fm.querySelector('.fm-sw'); sw.hidden = !sw.hidden; sfx.pop(); }
+  else if (k === 'store') { delSel(); closeFm(); H0.onSelect?.(null); }
+});
+fm.querySelector('.fm-sw').innerHTML = SWATCH.map((c, i) => `<button data-sw="${i}" style="background:${c == null ? 'conic-gradient(#ff8fb0,#ffc861,#8fd98a,#7cc8f2,#b69cf0,#ff8fb0)' : '#' + c.toString(16).padStart(6, '0')}" aria-label="${c == null ? '원래 색' : '색'}">${c == null ? '<i>원래</i>' : ''}</button>`).join('');
+fm.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => {
+  if (!selected) return;
+  const c = SWATCH[+b.dataset.sw], it = selected.userData.item;
+  if (c == null) delete it.tint; else it.tint = c;
+  applyTint(selected, it.tint); selected.userData.spin = 0.35;
+  burst(selected.position.clone().add(new THREE.Vector3(0, fmTop * 0.7, 0)), starTex, 6, 0.7, 0.16);
+  sfx.place(); buzz(10); persist();
+});
+// small pictures of furniture for the 창고 window, drawn once and kept
+const thumbCache = {};
+export function itemThumbs(types) {
+  const need = [...new Set(types)].filter(t => !thumbCache[t] && CATALOG.some(c => c.id === t && !c.custom));
+  if (need.length) {
+    let r = null;
+    try {
+      r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      r.setSize(176, 176, false); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+      const sc = new THREE.Scene(); const pm = new THREE.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment(r), 0.04).texture; pm.dispose();
+      sc.add(new THREE.HemisphereLight(0xfffaf2, 0xd8c8b8, 0.9)); const dl = new THREE.DirectionalLight(0xfff1e0, 2.2); dl.position.set(2, 4, 3); sc.add(dl);
+      const cm = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
+      for (const t of need) {
+        const g = makeFurniture({ uid: -1, type: t, x: 0, z: 0, rot: -0.55 }); sc.add(g); g.updateMatrixWorld(true);
+        const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), d = Math.max(sz.x, sz.y * 1.2, sz.z) * 2.25;
+        cm.position.set(c.x + d * 0.45, c.y + d * 0.55, c.z + d * 0.72); cm.lookAt(c);
+        r.render(sc, cm); thumbCache[t] = r.domElement.toDataURL('image/png'); sc.remove(g);
+      }
+    } catch (e) { /* no pictures: the window shows names only */ }
+    if (r) { r.dispose(); r.forceContextLoss?.(); }
+  }
+  const o = {}; for (const t of types) o[t] = thumbCache[t] || ''; return o;
 }
 export function delSel() {
   if (!selected) return;
   const uid = selected.userData.item.uid;
   if (!selected.userData.def.custom) RM.store.push(selected.userData.item.type); // design rugs are made again from 마이 디자인
   if (place === 'room') RM.items = RM.items.filter(i => i.uid !== uid); else RM.yardItems = RM.yardItems.filter(i => i.uid !== uid);
-  say(selected.userData.def.custom ? '치웠어요' : '창고에 넣었어요');
+  say(selected.userData.def.custom ? '치웠어요' : '창고에 넣었어요'); if (!selected.userData.def.custom) H0.onStored?.(selected.userData.def);
   burst(selected.position.clone().add(new THREE.Vector3(0, 0.3, 0)), starTex, 8, 0.9, 0.18);
   furn.remove(selected); selected = null; markSelected(); persist(); tone(500, 200, 0.15, 'sine', 0.15);
 }
@@ -866,7 +932,9 @@ function tick() {
     if (f.userData.drop) { f.userData.drop = Math.max(0, f.userData.drop - dt * 3); const k = f.userData.drop; f.position.y = k * k * 1.5; if (!k) { sfx.place(); buzz(10); burst(f.position.clone(), starTex, 4, 0.5, 0.14); } }
     const want = f.userData.item.rot || 0;
     let d = want - f.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); f.rotation.y += d * Math.min(1, dt * 10);
-    if (f.userData.spin) { f.userData.spin = Math.max(0, f.userData.spin - dt); f.scale.setScalar(1 + Math.sin(f.userData.spin / 0.35 * Math.PI) * 0.12); }
+    if (!f.userData.drop) { const ty = drag?.kind === 'move' && drag.f === f ? 0.16 : 0; f.position.y += (ty - f.position.y) * Math.min(1, dt * 14); }
+    if (f.userData.press) { f.userData.press = Math.min(1.5, f.userData.press + dt * 3); f.scale.set(1 + (f.userData.press - 1) * 0.08, 1 - (f.userData.press - 1) * 0.1, 1 + (f.userData.press - 1) * 0.08); }
+    else if (f.userData.spin) { f.userData.spin = Math.max(0, f.userData.spin - dt); f.scale.setScalar(1 + Math.sin(f.userData.spin / 0.35 * Math.PI) * 0.12); }
     if (f === selected && selRing) selRing.material.opacity = 0.6 + Math.sin(t * 6) * 0.3;
   }
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -1364,25 +1432,57 @@ function autoShot() {
   setTimeout(() => { renderer.render(scene, camera); try { H0.onAutoShot?.(canvas.toDataURL('image/jpeg', 0.7)); } catch (e) { /* ignore */ } }, 400);
 }
 // sounds while walking: little soft paw slaps, '촵 촵 촵'
+// Footsteps: soft paw pads on the floor. Six slightly different steps are made once, like recorded takes,
+// then each step plays one of them, quietly, a little higher or lower, so no two sound alike.
+let pawBufs = null;
+function makePaws(a, cat) {
+  const sr = a.sampleRate, out = [];
+  for (let v = 0; v < 6; v++) {
+    const n = Math.floor(sr * 0.07), d = new Float32Array(n), rnd = () => Math.random() * 2 - 1;
+    const fc = (cat ? 700 : 950) + Math.random() * 500, kL = 1 - Math.exp(-2 * Math.PI * fc / sr), kH = 1 - Math.exp(-2 * Math.PI * 160 / sr);
+    let l1 = 0, l2 = 0, hp = 0;
+    const peel = (0.022 + Math.random() * 0.014) * sr, modes = [[200 + Math.random() * 40, 0.012, 0.22], [460 + Math.random() * 70, 0.008, 0.14], [1050 + Math.random() * 160, 0.005, 0.08]];
+    let p1 = 0, p2 = 0; const kp = 1 - Math.exp(-2 * Math.PI * 3200 / sr), kq = 1 - Math.exp(-2 * Math.PI * 1500 / sr);
+    const claws = !cat && Math.random() < 0.4 ? [Math.random() * 0.008 * sr] : [];
+    let cl = 0, prev = 0, o1 = 0, o2 = 0; const kO = 1 - Math.exp(-2 * Math.PI * 4200 / sr);
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      // the pad touching down: a soft, dull press, no ring
+      const env = (t < 0.0015 ? t / 0.0015 : Math.exp(-(t - 0.0015) / 0.009));
+      const x = rnd() * env;
+      l1 += (x - l1) * kL; l2 += (l1 - l2) * kL; hp += (l2 - hp) * kH;
+      let y = (l2 - hp) * 6;
+      // the pad lifting off a moment later: a tiny sticky 'p'
+      if (i > peel) { const u = (i - peel) / sr, e2 = Math.exp(-u / 0.005) * Math.min(1, u / 0.001); const z = rnd() * e2; p1 += (z - p1) * kp; p2 += (z - p2) * kq; y += (p1 - p2) * 1.4; }
+      // the floor answers very briefly (wood, not a bell)
+      for (const [f, tau, amp] of modes) y += Math.sin(2 * Math.PI * f * t) * Math.exp(-t / tau) * amp * (t < 0.002 ? t / 0.002 : 1);
+      // now and then a claw ticks
+      for (const c of claws) if (i >= c && i < c + sr * 0.002) { const w = rnd(); cl = w - prev; prev = w; y += cl * 0.02; }
+      o1 += (y - o1) * kO; o2 += (o1 - o2) * kO;
+      d[i] = o2;
+    }
+    let pk = 0; for (const z of d) pk = Math.max(pk, Math.abs(z));
+    const buf = a.createBuffer(1, n, sr), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = d[i] / (pk || 1) * (i > n - 64 ? (n - i) / 64 : 1);
+    out.push(buf);
+  }
+  return out;
+}
 function pawPat(k) {
   const a = audio(); if (!a) return;
-  const t = a.currentTime, jit = 0.9 + Math.random() * 0.2;
-  // '촵': a short wet slap of noise (the 'ch'), then a soft body (the 'ap')
-  const len = Math.floor(a.sampleRate * 0.075), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) { const u = i / len; d[i] = (Math.random() * 2 - 1) * (u < 0.04 ? u / 0.04 : Math.pow(1 - u, 2.4)); }
-  const src = a.createBufferSource(), bp = a.createBiquadFilter(), ng = a.createGain();
-  src.buffer = buf; bp.type = 'bandpass'; bp.Q.value = 1.4;
-  bp.frequency.setValueAtTime(2300 * jit, t); bp.frequency.exponentialRampToValueAtTime(900 * jit, t + 0.06);
-  ng.gain.value = 0.11 * k;
-  src.connect(bp).connect(ng).connect(a.destination); src.start(t);
-  const o = a.createOscillator(), g = a.createGain();
-  o.type = 'sine'; o.frequency.setValueAtTime((pet?.cat ? 320 : 260) * jit, t + 0.005); o.frequency.exponentialRampToValueAtTime(150 * jit, t + 0.07);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * k, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
-  o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.1);
+  const cat = !!pet?.cat;
+  if (!pawBufs || pawBufs.cat !== cat || pawBufs.sr !== a.sampleRate) { pawBufs = makePaws(a, cat); pawBufs.cat = cat; pawBufs.sr = a.sampleRate; }
+  const src = a.createBufferSource(), g = a.createGain();
+  src.buffer = pawBufs[Math.floor(Math.random() * pawBufs.length)];
+  src.playbackRate.value = (0.9 + Math.random() * 0.2) * (pet ? Math.min(1.15, Math.max(0.85, 1.1 - (pet.scale - 0.6) * 0.4)) : 1);
+  g.gain.value = (cat ? 0.022 : 0.032) * k * (0.85 + Math.random() * 0.3);
+  src.connect(g).connect(a.destination); src.start(a.currentTime + Math.random() * 0.012);
 }
+// four paws: an uneven 1-2-3-4 pattern, the front paws a little louder
+const GAIT = [1, 0.55, 0.85, 0.5];
 function stepSound(dt) {
-  if (ai.mode !== 'walk' || !pet || place !== 'room' || RM.floor === 'carpet') return;
-  ai.stepAcc = (ai.stepAcc || 0) + dt * Math.min(2.5, ai.speed || 1) * 3.2;
-  if (ai.stepAcc > 1) { ai.stepAcc = 0; ai.stepLR = !ai.stepLR; pawPat(ai.stepLR ? 1 : 0.75); }
+  if (ai.mode !== 'walk' || !pet || place !== 'room' || RM.floor === 'carpet') { ai.stepAcc = 0; return; }
+  ai.stepAcc = (ai.stepAcc || 0) + dt * Math.min(2.4, ai.speed || 1) * 4.2;
+  if (ai.stepAcc > (ai.stepNext || 1)) { ai.stepAcc = 0; ai.stepNext = 0.85 + Math.random() * 0.3; ai.gaitI = ((ai.gaitI || 0) + 1) % 4; pawPat(GAIT[ai.gaitI]); }
 }
 export function petMoodPose() { return { stress: G.pet.hidden.stress, bored: G.pet.needs.bored }; }

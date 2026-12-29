@@ -1,7 +1,13 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.3';
+export const BUILD = '1.0.4';
 export const NOTES = {
+  '1.0.4': [
+    '새 기능 : 방의 가구를 꾹 누르면 위에 동그란 메뉴가 떠요 (옮기기·돌리기·색깔 바꾸기·창고에 넣기, 꾸미기 안 들어가도 돼요)',
+    '새 기능 : 가구 색깔 바꾸기 - 8가지 색으로 바꾸고, 원래 색으로도 돌아가요',
+    '창고 개선 : 창고에 넣은 물건이 아이템 창으로 보여요. 꺼내기, 팔기(산 값의 40%)',
+    '소리 변경 : 발소리를 훨씬 작고 부드러운 발바닥 소리로 바꿨어요'
+  ],
   '1.0.3': [
     '소리 변경 : 걸을 때 발소리가 말랑한 발바닥이 촵촵촵 닿는 소리로 바뀌었어요'
   ],

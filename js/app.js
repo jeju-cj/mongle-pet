@@ -111,6 +111,46 @@ function closeStar() { starOpen = false; $('starpop').hidden = true; $('sp-card'
 $('sp-x').onclick = () => { W.buzz(6); closeStar(); };
 $('starpop').addEventListener('click', e => { if (e.target.id === 'starpop') closeStar(); });
 function refreshSns() { if (sheetName === 'more' && moreTab === 'sns') renderSheet(); renderStar(); }
+// ---------- 창고: things put away, like a game's item window. Take one out, or sell it back for 40% ----------
+const SELL_RATE = 0.4;
+const sellPrice = c => Math.floor((c.price || 0) * SELL_RATE / 5) * 5;
+let invOpen = false, invSure = '';
+function openInv() {
+  closeSheet(); if (questOpen) toggleQuest(false); if (starOpen) closeStar(); W.closeFm();
+  invOpen = true; invSure = ''; $('invpop').hidden = false; renderInv();
+}
+function closeInv() { invOpen = false; $('invpop').hidden = true; $('inv-card').style.transform = ''; }
+function renderInv() {
+  if (!invOpen) return;
+  const st = G.room.store, counts = {};
+  for (const t of st) counts[t] = (counts[t] || 0) + 1;
+  const ids = Object.keys(counts).filter(t => CATALOG.some(c => c.id === t));
+  const pics = W.itemThumbs(ids), place = W.getPlace();
+  const b = $('inv-body');
+  b.innerHTML = ids.length ? `<p class="inv-note">꺼내면 ${place === 'yard' ? '마당' : '방'}에 바로 놓여요. 팔면 산 값의 40%를 돌려받아요.</p><div class="inv-grid">${ids.map(t => {
+    const c = CATALOG.find(x => x.id === t), sp = sellPrice(c), gearOut = c.gear && place !== 'room';
+    return `<div class="inv-it"><div class="inv-pic">${pics[t] ? `<img src="${pics[t]}" alt="">` : ''}${counts[t] > 1 ? `<em>×${counts[t]}</em>` : ''}</div><b>${esc(c.name)}</b>
+      <div class="inv-btns"><button class="pill" data-inv-out="${t}" ${gearOut ? 'disabled' : ''}>${gearOut ? '방에서만' : '꺼내기'}</button>${sp ? `<button class="pill ghost ${invSure === t ? 'sure' : ''}" data-inv-sell="${t}">${invSure === t ? `정말 팔까요? +${won(sp)}` : `팔기 +${won(sp)}`}</button>` : '<span class="inv-free">무료 물건</span>'}</div></div>`;
+  }).join('')}</div>` : `<div class="inv-empty"><div class="inv-box">📦</div><p>창고가 비어 있어요</p><small>방에서 가구를 꾹 누르고 [창고]를 누르면 여기로 와요</small></div>`;
+  b.querySelectorAll('[data-inv-out]').forEach(x => x.onclick = () => {
+    const t = x.dataset.invOut, c = CATALOG.find(k => k.id === t);
+    if (c.gear && G.room.items.some(i => i.type === t)) { showTip('🐾', `${c.name}${josa(c.name, '은', '는').slice(-1)} 이미 방에 있어요`, null, '', 3500); return; }
+    const r = W.addItem(t); if (r.need) return;
+    W.buzz([10, 30, 10]); persist(true); hud(); closeInv();
+    showTip('📦', `${c.name}${josa(c.name, '을', '를').slice(-1)} 꺼냈어요. 꾹 누르면 옮기거나 돌릴 수 있어요`, null, '', 5000);
+  });
+  b.querySelectorAll('[data-inv-sell]').forEach(x => x.onclick = () => {
+    const t = x.dataset.invSell, c = CATALOG.find(k => k.id === t);
+    if (invSure !== t) { invSure = t; W.buzz(8); renderInv(); return; }
+    const i = G.room.store.indexOf(t); if (i < 0) return;
+    G.room.store.splice(i, 1); const sp = sellPrice(c); G.coins += sp; invSure = '';
+    W.buzz([8, 30, 14]); persist(true); hud(); coinFx(sp); renderInv();
+    showTip('🪙', `${c.name}${josa(c.name, '을', '를').slice(-1)} 팔고 ${won(sp)}코인을 받았어요`, null, '', 3500);
+  });
+}
+$('inv-x').onclick = () => { W.buzz(6); closeInv(); };
+$('invpop').addEventListener('click', e => { if (e.target.id === 'invpop') closeInv(); });
+W.hooks.onStored = def => showTip('📦', `${def.name}${josa(def.name, '을', '를').slice(-1)} 창고에 넣었어요. 창고에서 다시 꺼내거나 팔 수 있어요`, () => openInv(), '창고 열기', 6000);
 // 몽글 at the top middle: one cloud that fills up, the number inside it
 function hudMongle() {
   const b = $('hud-mongle'); if (!b || !G.pet) return;
@@ -237,7 +277,7 @@ const TITLES = { care: '돌보기', day: '하루 일과', deco: '집 꾸미기',
 function openSheet(name) {
   if (sheetName === name) { closeSheet(); return; }
   if (questOpen) { questOpen = false; $('quest').hidden = true; }
-  sheetName = name; W.setMode(name === 'deco' ? 'deco' : 'care');
+  W.closeFm(); sheetName = name; W.setMode(name === 'deco' ? 'deco' : 'care');
   $('sheet').hidden = false; $('sheet-title').textContent = TITLES[name];
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.sheet === name));
   renderSheet();
@@ -472,8 +512,8 @@ async function showEnding(e) {
 function decoHtml() {
   const R = G.room, place = W.getPlace();
   const price = n => n ? `<small>${won(n)}</small>` : '<small>무료</small>';
-  return `<p class="label">${place === 'yard' ? '마당' : '방'}을 꾸며요. 가구를 누르면 돌리기 버튼이 떠요. 끌어서 옮겨요.</p>
-  <div class="row" id="sel-tools" ${selDef ? '' : 'hidden'}><b>${selDef ? esc(selDef.name) : ''}</b><button class="pill ghost" data-rot="1">왼쪽 돌리기</button><button class="pill ghost" data-rot="-1">오른쪽 돌리기</button><button class="pill ghost" id="sel-del">창고에 넣기</button></div>
+  return `<p class="label">${place === 'yard' ? '마당' : '방'}을 꾸며요. 가구를 누르면 위에 메뉴가 떠요. 끌어서 옮겨요.</p>
+  <button class="pill inv-open" data-inv>📦 창고 열기${R.store.length ? ` · ${R.store.length}개` : ''}</button>
   <p class="label">가구 사서 놓기</p>
   <div class="chips">${CATALOG.filter(c => !c.custom && !c.gear).map(c => { const st = R.store.filter(t => t === c.id).length; return `<button data-add="${c.id}" class="${st ? 'stock' : G.coins < c.price ? 'poor' : ''}">${c.name}${st ? `<small>창고 ${st}</small>` : price(c.price)}</button>`; }).join('')}</div>
   ${designsHtml()}
@@ -656,6 +696,7 @@ function bindSheet(body) {
   body.querySelectorAll('[data-dz-new]').forEach(b => b.onclick = () => newDesign());
   body.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => W.rotateSel(+b.dataset.rot));
   const sd = body.querySelector('#sel-del'); if (sd) sd.onclick = () => { W.delSel(); renderSheet(); };
+  body.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => { W.buzz(8); openInv(); });
   body.querySelectorAll('[data-shoptab]').forEach(b => b.onclick = () => { shopTab = b.dataset.shoptab; renderSheet(); });
   const sm = body.querySelector('#sns-make'); if (sm) sm.onclick = async () => {
     const handle = (G.pet.name + '_jeju').replace(/\s/g, '');
@@ -823,6 +864,7 @@ $('mission-chip').onclick = () => { W.audio(); toggleQuest(); };
 let questOpen = false, questSeen = '';
 swipeAway($('quest'), ['up', 'left', 'right'], () => toggleQuest(false), () => $('quest').scrollTop < 2);
 swipeAway($('sp-card'), ['down'], () => closeStar(), () => $('sp-body').scrollTop < 2);
+swipeAway($('inv-card'), ['down'], () => closeInv(), () => $('inv-body').scrollTop < 2);
 function toggleQuest(force) {
   questOpen = force ?? !questOpen;
   $('quest').hidden = !questOpen; $('mission-chip').setAttribute('aria-expanded', questOpen);
@@ -971,7 +1013,7 @@ function sheetTip(name) {
   const t = {
     care: ['🍼', '누르면 바로 해 줘요. 회색 버튼은 눌러 보면 언제부터 되는지 알려 줘요'],
     day: ['☀', '아침·점심·저녁·밤마다 첫 활동은 무료예요. 더 하고 싶으면 몽글을 써요'],
-    deco: ['🪑', '가구를 사면 방에 놓여요. 방의 가구를 누르면 돌리기 버튼이 뜨고, 끌면 옮겨져요'],
+    deco: ['🪑', '가구를 사면 방에 놓여요. 방에서 가구를 꾹 누르면 옮기기·돌리기·색깔·창고 메뉴가 떠요'],
     shop: ['🛒', '마트 물건은 가방에 들어가고, 돌보기에서 써요'],
     more: ['📖', '상태에서 능력치와 성격을, 도감에서 모은 엔딩을 볼 수 있어요']
   }[name];

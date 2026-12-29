@@ -296,7 +296,26 @@ export function makeFurniture(item) {
   g.position.set(item.x, 0, item.z); g.rotation.y = item.rot || 0;
   g.userData.item = item; g.userData.def = def;
   g.traverse(o => { o.userData.furniture = g; });
+  if (item.tint != null) applyTint(g, item.tint);
   return g;
+}
+// recolour a piece: its main colour (the biggest surfaces) takes the new hue, light and shade stay
+export function applyTint(g, tint) {
+  const groups = new Map(); g.updateMatrixWorld(true);
+  g.traverse(o => {
+    if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+    const m = o.userData.m0 || o.material; if (!m.color || m.isMeshBasicMaterial || (m.transparent && m.opacity < 0.9)) return;
+    if (o.userData.c0 == null) { o.userData.m0 = m; o.userData.c0 = m.color.getHex(); }
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const sc = o.getWorldScale(new THREE.Vector3()), r = o.geometry.boundingSphere.radius * Math.max(sc.x, sc.y, sc.z);
+    const k = o.userData.c0, e = groups.get(k) || { w: 0, list: [] }; e.w += r * r; e.list.push(o); groups.set(k, e);
+  });
+  for (const e of groups.values()) for (const o of e.list) o.material = o.userData.m0;
+  if (tint == null || !groups.size) return;
+  const main = [...groups.entries()].sort((a, b) => b[1].w - a[1].w)[0];
+  const t = new THREE.Color(tint).getHSL({}), c = new THREE.Color(main[0]).getHSL({});
+  const l = Math.min(0.92, Math.max(0.18, c.l * 0.45 + t.l * 0.55));
+  for (const o of main[1].list) { const m = o.userData.m0.clone(); m.color.setHSL(t.h, t.s * (t.s < 0.1 ? 1 : 0.85), l); o.material = m; }
 }
 
 export const STARTER_ROOM = {
