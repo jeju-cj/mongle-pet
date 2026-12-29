@@ -1,7 +1,10 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.0';
+export const BUILD = '1.0.1';
 export const NOTES = {
+  '1.0.1': [
+    '소리 변경 : 걸을 때 나던 딸깍딸깍 기계 소리를 말랑하고 부드러운 발소리로 바꿨어요'
+  ],
   '1.0.0': [
     '새 미니게임 : 몽글런 - 우리 아이가 3D로 끝없이 달려요 (점프·이단 점프·슬라이드, 금화·간식, 자석·대시·거대화)',
     '활동 장면 : 우리 아이가 3D로 직접 하는 장면으로 새로 만들었어요 (프리스비 잡기, 장애물 넘기, 수영, 품에 안기기 등)',

@@ -1363,10 +1363,25 @@ function autoShot() {
   const d = new Date().toDateString(); if (autoShotDay === d) return; autoShotDay = d;
   setTimeout(() => { renderer.render(scene, camera); try { H0.onAutoShot?.(canvas.toDataURL('image/jpeg', 0.7)); } catch (e) { /* ignore */ } }, 400);
 }
-// sounds while walking: nail clicks on hard floors
+// sounds while walking: soft, squishy paw pats (not clicks)
+function pawPat(k) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime, f = (pet?.cat ? 150 : 125) * (0.9 + Math.random() * 0.2), v = 0.05 * k;
+  const o = a.createOscillator(), g = a.createGain(), lp = a.createBiquadFilter();
+  o.type = 'sine'; o.frequency.setValueAtTime(f * 1.5, t); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.07);
+  lp.type = 'lowpass'; lp.frequency.value = 520;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  o.connect(lp).connect(g).connect(a.destination); o.start(t); o.stop(t + 0.11);
+  // a whisper of fur on the floor
+  const len = Math.floor(a.sampleRate * 0.05), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len);
+  const src = a.createBufferSource(), nf = a.createBiquadFilter(), ng = a.createGain();
+  src.buffer = buf; nf.type = 'lowpass'; nf.frequency.value = 900; ng.gain.value = 0.012 * k;
+  src.connect(nf).connect(ng).connect(a.destination); src.start(t);
+}
 function stepSound(dt) {
   if (ai.mode !== 'walk' || !pet || place !== 'room' || RM.floor === 'carpet') return;
-  ai.stepAcc = (ai.stepAcc || 0) + dt * (ai.speed || 1) * 4;
-  if (ai.stepAcc > 1) { ai.stepAcc = 0; noise(0.015, 0.03, 4200); }
+  ai.stepAcc = (ai.stepAcc || 0) + dt * Math.min(2.5, ai.speed || 1) * 2.4;
+  if (ai.stepAcc > 1) { ai.stepAcc = 0; ai.stepLR = !ai.stepLR; pawPat(ai.stepLR ? 1 : 0.7); }
 }
 export function petMoodPose() { return { stress: G.pet.hidden.stress, bored: G.pet.needs.bored }; }
