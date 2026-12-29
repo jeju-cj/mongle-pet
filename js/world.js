@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { LOOK, mat, ball, lerp } from './lib.js';
 import { BREEDS, buildPet, applyPose, strideLen } from './model.js';
+import { FUR_LIGHT } from './fur.js';
 import { ROOM, WALLS, FLOORS, CATALOG, buildShell, buildYard, makeFurniture, applyTint } from './room.js';
 import { stageOf, growthOf } from './data.js';
 
@@ -788,7 +789,7 @@ export function itemThumbs(types) {
       r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
       r.setSize(176, 176, false); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
       const sc = new THREE.Scene(); const pm = new THREE.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment(r), 0.04).texture; pm.dispose();
-      sc.add(new THREE.HemisphereLight(0xfffaf2, 0xd8c8b8, 0.9)); const dl = new THREE.DirectionalLight(0xfff1e0, 2.2); dl.position.set(2, 4, 3); sc.add(dl);
+      r.toneMappingExposure = 0.85; sc.add(new THREE.HemisphereLight(0xfffaf2, 0xd8c8b8, 0.6)); const dl = new THREE.DirectionalLight(0xfff1e0, 1.8); dl.position.set(2, 4, 3); sc.add(dl);
       const cm = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
       for (const t of need) {
         const g = makeFurniture({ uid: -1, type: t, x: 0, z: 0, rot: -0.55 }); sc.add(g); g.updateMatrixWorld(true);
@@ -862,6 +863,7 @@ function drawSky(dt) {
     wx.skyTex.needsUpdate = true;
   }
 }
+const roomFur = new THREE.Color(1, 1, 1);
 function applyTimeLight() {
   const { phase, weather } = curWx();
   const base = S.look === 'C' ? { sun: 2.6, hemi: 0.2, amb: 1.0 } : { sun: 2.3, hemi: S.look === 'B' ? 0.8 : 0.6, amb: 0 };
@@ -874,6 +876,7 @@ function applyTimeLight() {
   amb.intensity = base.amb * (phase === 'night' ? 0.45 : 1);
   scene.environment = S.look === 'C' ? null : envTex;
   renderer.toneMappingExposure = phase === 'night' ? 0.85 : 1;
+  roomFur.set(phase === 'night' ? 0x7a86b8 : phase === 'evening' ? 0xf2c9a4 : 0xffffff); if (weather !== 'clear') roomFur.multiplyScalar(0.88);
   furn.traverse(o => { if (o.isPointLight) o.intensity = lamp; });
   stageEl.dataset.time = phase; stageEl.dataset.wx = weather;
   const key = phase + weather;
@@ -953,7 +956,7 @@ function tick() {
   if (shell?.userData.duck) { shell.userData.duck.position.y = 0.2 + Math.sin(wx.t * 2) * 0.02; shell.userData.duck.rotation.y = wx.t * 0.4; }
   updateCamera(dt);
   placeRotUi();
-  if (!paused) renderer.render(scene, camera);
+  if (!paused) { FUR_LIGHT.value.copy(roomFur); renderer.render(scene, camera); }
   requestAnimationFrame(tick);
 }
 

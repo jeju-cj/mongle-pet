@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { texture as designTex } from './design.js';
 import { LOOK, mat, ball, mesh, lerp, SPH_LO, addFur, addOutlines } from './lib.js';
+import { aiLook } from './ailook.js';
 
 export const BREEDS = {
   dog: [
@@ -45,7 +46,13 @@ function arcTube(points, r, color) {
 }
 
 // opts: { coat: index, eye: index, g: growth 0..1 override, weight: 0..1 (0.5 normal), dirt: 0..1, old: 0..1, outfit: {head, neck, body, face} }
+// the 'AI 강아지' look (picked Dec 30): rounder head, bigger glossy eyes, plump body, short thick legs, fluffy paws
+const AI_K = { head: 1.06, eye: 1.22, snout: 1.1, cheek: 1.12, blush: 0.6, mw: 1.05, legW: 1.35, paw: 1.3, plump: 1.1, leg: 1.05 };
+const AI_FUR = { shiba: { len: 0.035, dens: 170 }, maltese: { len: 0.075, dens: 120, droop: 0.55 }, pom: { len: 0.07, dens: 130, droop: 0.4 }, poodle: { len: 0.06, dens: 150, droop: 0.12 }, cheese: { len: 0.04, dens: 160 } };
 export function buildPet(sp, breedId, stageId, opts = {}) {
+  const ai = opts.ai !== false && LOOK.id !== 'C';
+  const K = Object.assign({ legW: 1, paw: 1, plump: 1, head: 1, leg: 1, body: 1, snout: 1, eye: 1, blush: 1, cheek: 1, mw: 1, ear: 1, neck: 0, fur: 1 }, ai ? AI_K : {}, opts.K || {});
+  const furOut = LOOK.id === 'B' ? 0.07 * K.fur : 0;
   const base = BREEDS[sp].find(b => b.id === breedId) || BREEDS[sp][0];
   const coat = base.coats && base.coats[opts.coat || 0];
   const breed = { ...base };
@@ -59,23 +66,30 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
   const P = { root, body, g, cat, breed, fur: [] };
 
   const scaleAll = lerp(0.6, 1.0, g);
-  const headR = lerp(0.62, 0.5, g);
-  const legLen = lerp(0.06, 0.34, g) * (breed.legK || 1) * (cat ? 0.95 : 1);
-  const bodyLen = lerp(0.52, 0.72, g) * (breed.long || 1);
+  const headR = lerp(0.62, 0.5, g) * K.head;
+  const legLen = lerp(0.06, 0.34, g) * (breed.legK || 1) * (cat ? 0.95 : 1) * K.leg;
+  const bodyLen = lerp(0.52, 0.72, g) * (breed.long || 1) * K.body;
   const wk = 0.85 + (opts.weight ?? 0.5) * 0.5;
-  const bodyW = (cat ? 0.45 : 0.5) * wk;
+  const bodyW = (cat ? 0.45 : 0.5) * wk * K.plump;
   const bodyY = legLen + 0.36;
   const furLen = breed.fluff ? 0.09 : 0.05;
-  P.dims = { headR, legLen, bodyLen, bodyY, bodyW };
+  P.dims = { headR, legLen, bodyLen, bodyY, bodyW }; P.K = K;
+  // how far the fluff stands out: clothes and collars sit this much further out so they show on top of it
+  P.pad = ai ? ((AI_FUR[breed.id] || {}).len ?? (breed.fluff ? 0.06 : 0.04)) + 0.03 : 0;
+  P.bodyParts = [];
   P.opts = opts;
 
   // torso: two overlapping ellipsoids for a pear shape (chest fuller than hips)
   const torso = ball(breed.main, bodyW, 0.44, bodyLen);
-  torso.position.set(0, bodyY, 0); body.add(torso); P.fur.push([torso, breed.main, furLen, 44]);
+  torso.position.set(0, bodyY, 0); body.add(torso); P.bodyParts.push(torso); P.fur.push([torso, breed.main, furLen, 44]);
   const hips = ball(breed.main, bodyW * 0.92, 0.4, bodyLen * 0.55);
-  hips.position.set(0, bodyY - 0.03, -bodyLen * 0.42); body.add(hips);
+  hips.position.set(0, bodyY - 0.03, -bodyLen * 0.42); body.add(hips); if (K.plump > 1) P.fur.push([hips, breed.main, furLen, 44]);
+  if (K.plump > 1) { // a soft round belly and chubby haunches, like a puppy
+    const belly = ball(breed.sub, bodyW * 0.8, 0.3, bodyLen * 0.7); belly.position.set(0, bodyY - 0.16, 0.02); body.add(belly); P.bodyParts.push(belly); P.fur.push([belly, breed.sub, furLen, 44]);
+    for (const sx of [-1, 1]) { const hm = ball(breed.main, 0.2, 0.24, 0.26); hm.position.set(sx * bodyW * 0.62, bodyY - 0.1, -bodyLen * 0.5); body.add(hm); P.fur.push([hm, breed.main, furLen, 40]); }
+  }
   const chest = ball(breed.sub, bodyW * 0.74, 0.36, bodyLen * 0.5);
-  chest.position.set(0, bodyY - 0.05, bodyLen * 0.46); body.add(chest); P.fur.push([chest, breed.sub, furLen, 44]);
+  chest.position.set(0, bodyY - 0.05, bodyLen * 0.46); body.add(chest); P.bodyParts.push(chest); P.fur.push([chest, breed.sub, furLen, 44]);
   if (breed.fluff === 3) { // pomeranian mane: a big soft ring of fluff around neck and chest
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
@@ -94,18 +108,26 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
 
   // legs: hip pivot -> upper capsule -> paw with toes
   P.legs = [];
-  const legGeo = new THREE.CapsuleGeometry(0.12, Math.max(legLen, 0.02), 8, 16);
+  const legGeo = new THREE.CapsuleGeometry(0.12 * K.legW, Math.max(legLen, 0.02), 8, 16);
   const legSpots = [[-0.25, bodyLen * 0.52, 1], [0.25, bodyLen * 0.52, 1], [-0.25, -bodyLen * 0.55, 0], [0.25, -bodyLen * 0.55, 0]];
   for (const [x, z, front] of legSpots) {
     const pivot = new THREE.Group(); pivot.position.set(x, bodyY - 0.18, z);
     const leg = mesh(legGeo, front ? breed.sub : breed.main);
+    P.fur.push([leg, front ? breed.sub : breed.main, furLen * 0.55, 40]);
     leg.position.y = -legLen / 2 - 0.04;
     pivot.add(leg);
-    const paw = ball(breed.sub, 0.135, 0.085, 0.16, { lo: true });
+    const pk = K.paw;
+    const paw = ball(breed.sub, 0.135 * pk, 0.085 * pk, 0.16 * pk, { lo: true });
     paw.position.set(0, -legLen - 0.1, 0.035); pivot.add(paw);
+    if (pk > 1) P.fur.push([paw, breed.sub, furLen * 0.45, 40]);
     for (const tx of [-0.055, 0, 0.055]) { // toe bumps
-      const toe = ball(breed.sub, 0.045, 0.04, 0.045, { lo: true });
-      toe.position.set(tx, -legLen - 0.085, 0.16); pivot.add(toe);
+      const toe = ball(breed.sub, 0.045 * pk, 0.04 * pk, 0.045 * pk, { lo: true });
+      toe.position.set(tx * pk, -legLen - 0.085, 0.035 + 0.125 * pk); pivot.add(toe);
+      if (pk > 1) P.fur.push([toe, breed.sub, furLen * 0.3, 40]);
+    }
+    if (pk > 1) { // pink toe beans under the paw: they show when the pet sits or lies
+      const pad = ball(0xf3a3a8, 0.07, 0.02, 0.06, { lo: true }); pad.position.set(0, -legLen - 0.175, 0.02); pivot.add(pad);
+      for (const tx of [-0.06, 0, 0.06]) { const b = ball(0xf3a3a8, 0.026, 0.014, 0.026, { lo: true }); b.position.set(tx * pk, -legLen - 0.172, 0.12 * pk); pivot.add(b); }
     }
     pivot.userData.front = front; pivot.userData.baseY = pivot.position.y;
     body.add(pivot); P.legs.push(pivot);
@@ -114,24 +136,26 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
   // neck filler
   const neck = ball(breed.main, bodyW * 0.62, 0.3, 0.3);
   neck.position.set(0, bodyY + 0.22, bodyLen * 0.55); body.add(neck);
+  if (K.neck) { const nk = ball(breed.mask ? breed.sub : breed.main, bodyW * 0.5, 0.26 + K.neck * 0.8, 0.26); nk.position.set(0, bodyY + 0.3 + K.neck * 0.5, bodyLen * 0.58 + K.neck * 0.3); nk.rotation.x = 0.35; body.add(nk); P.fur.push([nk, breed.main, furLen, 40]); }
 
   // collar with tag
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 10, 32), mat(breed.collar));
-  collar.position.set(0, bodyY + 0.2, bodyLen * 0.6); collar.rotation.x = Math.PI / 2 - 0.5; collar.castShadow = true;
-  body.add(collar);
+  const pd = P.pad;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24 + pd * 1.4, 0.035 + pd * 0.2, 10, 32), mat(breed.collar));
+  collar.position.set(0, bodyY + 0.2, bodyLen * 0.6 + pd * 0.6); collar.rotation.x = Math.PI / 2 - 0.5; collar.castShadow = true;
+  body.add(collar); P.collar = collar;
   const tag = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 20), mat(0xffd34d, { metal: true, gloss: true }));
-  tag.rotation.x = Math.PI / 2; tag.position.set(0, bodyY + 0.03, bodyLen * 0.6 + 0.24); body.add(tag);
+  tag.rotation.x = Math.PI / 2; if (pd) { tag.position.set(0, bodyY - 0.13, bodyLen * 0.98 + pd + 0.03); tag.rotation.x = Math.PI / 2 - 0.25; tag.scale.setScalar(1.25); } else tag.position.set(0, bodyY + 0.03, bodyLen * 0.6 + 0.24); body.add(tag);
   P.tag = tag;
 
   // head
   const head = new THREE.Group();
-  head.position.set(0, bodyY + 0.44 + (1 - g) * 0.05, bodyLen * 0.64);
+  head.position.set(0, bodyY + 0.44 * (0.6 + 0.4 * K.head) + K.neck + (1 - g) * 0.05, bodyLen * 0.64 + K.neck * 0.5);
   body.add(head); P.head = head;
   const skull = ball(breed.main, headR, headR * 0.93, headR * 0.92);
   skull.userData.part = 'head'; head.add(skull); P.fur.push([skull, breed.main, furLen, 40]);
   // cheek fluff
   for (const s of [-1, 1]) {
-    const ch = ball(breed.mask ? breed.sub : breed.main, headR * 0.42, headR * 0.36, headR * 0.4);
+    const ch = ball(breed.mask ? breed.sub : breed.main, headR * 0.42 * K.cheek, headR * 0.36 * K.cheek, headR * 0.4 * K.cheek);
     ch.position.set(s * headR * 0.52, -headR * 0.28, headR * 0.28); ch.userData.part = 'head'; head.add(ch);
     P.fur.push([ch, breed.mask ? breed.sub : breed.main, furLen, 40]);
   }
@@ -171,12 +195,12 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
   }
 
   // muzzle, nose, mouth
-  const snoutK = (breed.snout || 1) * (cat ? 0.7 : lerp(0.75, 1.15, g));
+  const snoutK = (breed.snout || 1) * (cat ? 0.7 : lerp(0.75, 1.15, g)) * K.snout;
   let mouthZ, mouthY;
   if (cat) {
     for (const s of [-1, 1]) {
       const m = ball(breed.sub, headR * 0.2, headR * 0.16, headR * 0.16);
-      m.position.set(s * headR * 0.15, -headR * 0.3, headR * 0.82); m.userData.part = 'head'; head.add(m);
+      m.position.set(s * headR * 0.15, -headR * 0.3, headR * 0.82); m.userData.part = 'head'; head.add(m); P.fur.push([m, breed.sub, furLen * 0.5, 40]);
     }
     mouthZ = headR * 0.97; mouthY = -headR * 0.33;
     // whiskers
@@ -189,13 +213,13 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
       head.add(w);
     }
   } else {
-    const m = ball(opts.old > 0.3 ? new THREE.Color(breed.sub).lerp(new THREE.Color(0xe8e8e8), opts.old).getHex() : breed.sub, headR * 0.36, headR * 0.27, headR * 0.3 * snoutK);
+    const m = ball(opts.old > 0.3 ? new THREE.Color(breed.sub).lerp(new THREE.Color(0xe8e8e8), opts.old).getHex() : breed.sub, headR * 0.36 * K.mw, headR * 0.27 * K.mw, headR * 0.3 * snoutK);
     m.position.set(0, -headR * 0.3, headR * (0.72 + 0.12 * snoutK)); m.userData.part = 'head'; head.add(m);
     P.fur.push([m, breed.sub, furLen * 0.5, 40]);
     mouthZ = headR * (0.72 + 0.12 * snoutK) + headR * 0.3 * snoutK * 0.92; mouthY = -headR * 0.36;
   }
   const nose = ball(cat ? 0xf29aa5 : 0x2b2120, headR * (cat ? 0.07 : 0.12), headR * (cat ? 0.05 : 0.085), headR * 0.07, { gloss: true });
-  nose.position.set(0, -headR * (cat ? 0.2 : 0.15), headR * (cat ? 0.98 : 0.86 + 0.28 * snoutK)); head.add(nose);
+  P.nose = nose; nose.position.set(0, -headR * (cat ? 0.2 : 0.15), headR * (cat ? 0.98 : 0.86 + 0.28 * snoutK) + headR * furOut); head.add(nose);
   // "w" mouth
   const mw = headR * 0.11;
   for (const s of [-1, 1]) {
@@ -217,7 +241,7 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
   const eyeColor = breed.eye || 0x3b2618;
   for (const s of [-1, 1]) {
     const grp = new THREE.Group();
-    const dir = new THREE.Vector3(s * 0.37, 0.06, 0.93).normalize().multiplyScalar(headR * 0.9);
+    const dir = new THREE.Vector3(s * 0.37, 0.06, 0.93).normalize().multiplyScalar(headR * (0.9 + furOut * 1.6));
     grp.position.copy(dir); grp.lookAt(dir.clone().multiplyScalar(2));
     const eyeG = new THREE.Group();
     const e = ball(0x1d1412, headR * 0.145, headR * 0.175, headR * 0.08, { gloss: true }); e.userData.noOutline = true;
@@ -229,14 +253,14 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
     hl.scale.set(headR * 0.048, headR * 0.058, headR * 0.02); hl.position.set(s * -headR * 0.035, headR * 0.065, headR * 0.084);
     const hl2 = hl.clone(); hl2.scale.multiplyScalar(0.5); hl2.position.set(s * headR * 0.045, -headR * 0.07, headR * 0.084);
     for (const o of [iris, pupil, hl, hl2]) { o.userData.noOutline = true; o.raycast = () => {}; }
-    eyeG.add(e, iris, pupil, hl, hl2); grp.add(eyeG);
+    eyeG.add(e, iris, pupil, hl, hl2); grp.add(eyeG); eyeG.scale.setScalar(K.eye);
     const lid = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.12, headR * 0.028, 8, 20, Math.PI), new THREE.MeshBasicMaterial({ color: 0x3a2622 }));
     lid.userData.noOutline = true; lid.visible = false; lid.position.z = headR * 0.02;
     grp.add(lid);
     head.add(grp); P.eyes.push(eyeG); P.lids.push(lid);
   }
   for (const s of [-1, 1]) {
-    const b = new THREE.Mesh(new THREE.CircleGeometry(headR * 0.13, 24), new THREE.MeshBasicMaterial({ color: 0xff8fa0, transparent: true, opacity: 0.55, depthWrite: false }));
+    const b = new THREE.Mesh(new THREE.CircleGeometry(headR * 0.13, 24), new THREE.MeshBasicMaterial({ color: 0xff8fa0, transparent: true, opacity: 0.55 * K.blush, depthWrite: false }));
     const dir = new THREE.Vector3(s * 0.62, -0.25, 0.75).normalize().multiplyScalar(headR * 0.99);
     b.position.copy(dir); b.lookAt(dir.clone().multiplyScalar(2)); b.userData.noOutline = true; b.raycast = () => {};
     head.add(b);
@@ -260,7 +284,7 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
       ear.position.set(0, headR * 0.04, headR * 0.1); pivot.rotation.x = 0.75; pivot.rotation.z = s * -0.35;
       P.fur.push([ear, breed.main, furLen, 40]);
     } else {
-      const big = breed.ear === 'big' ? 1.3 : breed.ear === 'small' ? 0.72 : 1;
+      const big = (breed.ear === 'big' ? 1.3 : breed.ear === 'small' ? 0.72 : 1) * K.ear;
       const w = (cat ? 0.3 : 0.26) * headR * big, hgt = (cat ? 0.55 : 0.6) * headR * big;
       pivot.position.set(s * headR * (cat ? 0.5 : breed.ear === 'small' ? 0.42 : 0.48), headR * (breed.ear === 'small' ? 0.8 : 0.7), -headR * 0.05);
       ear = new THREE.Mesh(new THREE.ConeGeometry(w, hgt, 16, 1), mat(breed.main)); ear.castShadow = true;
@@ -305,8 +329,9 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
       const seg = new THREE.Group();
       seg.position.set(0, i === 0 ? 0 : 0.09 * lerp(0.6, 1, g), i === 0 ? -0.02 : 0);
       const color = breed.stripe && i % 2 ? breed.stripe : (breed.mask && i === n - 1 ? breed.sub : breed.main);
-      const b = ball(color, 0.066 - i * 0.003, 0.075, 0.066 - i * 0.003, { lo: true });
-      b.position.y = 0.04; seg.add(b);
+      const tw = K.plump > 1 ? 1.45 : 1;
+      const b = ball(color, (0.066 - i * 0.003) * tw, 0.075 * (tw > 1 ? 1.15 : 1), (0.066 - i * 0.003) * tw, { lo: true });
+      b.position.y = 0.04; seg.add(b); if (tw > 1) P.fur.push([b, color, furLen * 0.6, 40]);
       seg.rotation.x = i === 0 ? -0.9 : 0.17;
       parent.add(seg); parent = seg; P.tailSegs.push(seg);
     }
@@ -316,7 +341,8 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
   root.scale.setScalar(scaleAll);
   P.scale = scaleAll;
   P.newborn = g < 0.1;
-  if (LOOK.id === 'B') for (const [m, c, len, d] of P.fur) addFur(m, c, len / Math.max(m.scale.x, 0.05) * 0.9, d);
+  if (ai) aiLook(P, breed, Object.assign({}, AI_FUR[breed.id] || (breed.fluff ? { len: 0.06, dens: 135, droop: 0.35 } : {}), opts.shells ? { shells: opts.shells } : {}));
+  else if (LOOK.id === 'B') for (const [m, c, len, d] of P.fur) addFur(m, c, len / Math.max(m.scale.x, 0.05) * 0.9 * K.fur, d);
   if (LOOK.id === 'C') addOutlines(root);
   return P;
 }
@@ -382,8 +408,34 @@ export const WEAR = [
   { id: 'hanbok', slot: 'body', name: '꼬까 한복', price: 600, color: 0xff8fa0 },
   { id: 'mytee', slot: 'body', name: '내 디자인 티', price: 0, color: 0xffffff, custom: true }
 ];
+// simple cloth patterns drawn once: stripes, knit ribs, the rainbow sleeve bands of a 꼬까 한복
+const clothTex = {};
+function cloth(kind, color) {
+  const key = kind + color; if (clothTex[key]) return clothTex[key];
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  const base = '#' + new THREE.Color(color).getHexString();
+  x.fillStyle = base; x.fillRect(0, 0, 256, 256);
+  if (kind === 'stripe') { x.fillStyle = '#ffffff'; for (let i = 0; i < 8; i++) x.fillRect(0, i * 32 + 4, 256, 14); }
+  if (kind === 'knit') {
+    const dk = '#' + new THREE.Color(color).multiplyScalar(0.78).getHexString(), lt = '#' + new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.18).getHexString();
+    for (let col = 0; col < 16; col++) for (let row = 0; row < 16; row++) { // little V stitches in columns
+      const cx = col * 16 + 8, cy = row * 16 + 8; x.strokeStyle = (col + row) % 2 ? dk : lt; x.lineWidth = 4;
+      x.beginPath(); x.moveTo(cx - 6, cy - 6); x.lineTo(cx, cy + 5); x.lineTo(cx + 6, cy - 6); x.stroke();
+    }
+    x.fillStyle = '#ffffff'; for (let i = 0; i < 3; i++) for (let k = 0; k < 8; k++) { x.beginPath(); x.arc(k * 32 + 16, 64 + i * 64, 5, 0, 7); x.fill(); } // snowflake dots
+  }
+  if (kind === 'saek') { const cols = ['#ff5a6e', '#ffd34d', '#5ccf7a', '#5aa9ff', '#b07cff', '#ffffff']; for (let i = 0; i < 12; i++) { x.fillStyle = cols[i % cols.length]; x.fillRect(0, i * 21.4, 256, 21.4); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  clothTex[key] = t; return t;
+}
+function clothMat(color, kind, opt = {}) {
+  const m = mat(kind ? 0xffffff : color, opt);
+  if (kind) { m.map = cloth(kind, color); if (kind === 'stripe') m.map.repeat.set(1, 1.5); m.needsUpdate = true; }
+  return m;
+}
 function dressUp(P, outfit) {
-  const { headR, bodyY, bodyLen, bodyW } = P.dims;
+  const { headR, bodyY, bodyLen, bodyW, legLen } = P.dims;
+  const pd = P.pad || 0, hp = pd / Math.max(0.3, P.head.scale?.x || 1); // the head's fluff in head units
   const W = id => WEAR.find(w => w.id === id);
   const head = outfit.head && W(outfit.head), neck = outfit.neck && W(outfit.neck), face = outfit.face && W(outfit.face), body = outfit.body && W(outfit.body);
   if (head) {
@@ -400,40 +452,82 @@ function dressUp(P, outfit) {
         const tail = ball(head.color, headR * 0.08, headR * 0.22, headR * 0.05); tail.position.set(s * headR * 0.1, -headR * 0.2, headR * 0.02); tail.rotation.z = s * 0.35; g.add(tail);
       }
       const knot = ball(dark, headR * 0.12, headR * 0.13, headR * 0.12); knot.position.z = headR * 0.03; g.add(knot);
-      g.position.set(headR * 0.38, headR * 1.06, headR * 0.12); g.rotation.set(0.25, 0.1, -0.3); g.scale.setScalar(1.45);
+      g.position.set(headR * 0.38, headR * 1.06 + hp, headR * 0.12); g.rotation.set(0.25, 0.1, -0.3); g.scale.setScalar(1.45);
     } else if (head.id === 'beanie') {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.82, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat(head.color)); cap.castShadow = true;
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.8, headR * 0.1, 10, 32), mat(0xffffff)); rim.rotation.x = Math.PI / 2;
-      const pom = ball(0xffffff, headR * 0.17); pom.position.y = headR * 0.82;
-      g.add(cap, rim, pom); g.position.y = headR * 0.38; g.rotation.x = -0.15;
+      // a knit cap pulled over the fluff: dome, thick folded brim, big pompom
+      const r = headR * 0.9 + hp;
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.52), clothMat(head.color, 'knit')); cap.castShadow = true;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.98, headR * 0.13, 12, 36), clothMat(0xfff4ec, 'knit')); rim.rotation.x = Math.PI / 2; rim.position.y = -headR * 0.02;
+      const pom = ball(0xfff4ec, headR * 0.22); pom.position.y = r + headR * 0.12;
+      g.add(cap, rim, pom); g.position.set(0, headR * 0.34, -headR * 0.04); g.rotation.x = -0.18;
     } else if (head.id === 'crown') {
-      const o = ball(head.color, headR * 0.34, headR * 0.28, headR * 0.34); const lf = ball(0x4f9e5f, headR * 0.16, headR * 0.04, headR * 0.09); lf.position.set(headR * 0.08, headR * 0.3, 0); lf.rotation.z = -0.4;
-      const st = ball(0x6b4a32, headR * 0.03, headR * 0.06, headR * 0.03); st.position.y = headR * 0.28; g.add(o, lf, st); g.position.y = headR * 1.0;
+      // a big round tangerine hat with a leaf and a stem
+      const o = ball(head.color, headR * 0.42, headR * 0.34, headR * 0.42, { gloss: true });
+      const lf = ball(0x4f9e5f, headR * 0.2, headR * 0.05, headR * 0.11); lf.position.set(headR * 0.12, headR * 0.36, 0); lf.rotation.z = -0.4;
+      const st = ball(0x6b4a32, headR * 0.035, headR * 0.07, headR * 0.035); st.position.y = headR * 0.34;
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, d = ball(0xffb347, headR * 0.03, headR * 0.03, headR * 0.01, { lo: true }); d.position.set(Math.cos(a) * headR * 0.3, headR * 0.12, Math.sin(a) * headR * 0.3); d.lookAt(d.position.clone().multiplyScalar(3)); o.add(d); }
+      g.add(o, lf, st); g.position.y = headR * 1.02 + hp * 1.2;
     }
     g.traverse(o => { o.userData.part = 'head'; });
     P.head.add(g);
   }
   if (face && face.id === 'glasses') {
-    const g = new THREE.Group(); g.position.set(0, headR * 0.06, headR * 0.92);
-    for (const s of [-1, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.17, headR * 0.022, 8, 28), mat(face.color, { gloss: true })); r.position.x = s * headR * 0.33; g.add(r); }
-    const br = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.015, headR * 0.015, headR * 0.3, 6), mat(face.color)); br.rotation.z = Math.PI / 2; g.add(br);
+    // round glasses sit in front of the big eyes, a little bigger than them
+    const g = new THREE.Group(); g.position.set(0, headR * 0.06, headR * 0.92 + hp * 1.1);
+    for (const s of [-1, 1]) {
+      const r = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.22, headR * 0.026, 10, 32), mat(face.color, { gloss: true })); r.position.x = s * headR * 0.36; g.add(r);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(headR * 0.21, 32), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0, clearcoat: 1 })); lens.position.x = s * headR * 0.36; lens.raycast = () => {}; g.add(lens);
+    }
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.018, headR * 0.018, headR * 0.3, 6), mat(face.color)); br.rotation.z = Math.PI / 2; br.position.y = headR * 0.03; g.add(br);
+    g.traverse(o => { o.userData.part = 'head'; });
     P.head.add(g);
   }
   if (neck) {
     if (neck.id === 'scarf') {
-      const s = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.07, 10, 32), mat(neck.color)); s.position.set(0, bodyY + 0.2, bodyLen * 0.6); s.rotation.x = Math.PI / 2 - 0.5; s.castShadow = true; P.body.add(s);
-      const tri = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.22, 3), mat(neck.color)); tri.rotation.x = Math.PI; tri.position.set(0, bodyY + 0.02, bodyLen * 0.6 + 0.24); tri.scale.z = 0.4; P.body.add(tri);
+      // a bandana: a soft roll around the neck and a big triangle hanging over the chest fluff
+      const nz = bodyLen * 0.6 + pd * 0.6;
+      const s = new THREE.Mesh(new THREE.TorusGeometry(0.27 + pd * 1.4, 0.075, 12, 36), mat(neck.color)); s.position.set(0, bodyY + 0.2, nz); s.rotation.x = Math.PI / 2 - 0.5; s.castShadow = true; P.body.add(s);
+      const tz = pd ? bodyLen * 0.98 + pd + 0.02 : nz + 0.27, ty = pd ? bodyY - 0.1 : bodyY - 0.02;
+      const tri = new THREE.Mesh(new THREE.ConeGeometry(pd ? 0.3 : 0.24, pd ? 0.36 : 0.32, 3), clothMat(neck.color)); tri.rotation.set(Math.PI + 0.3, 0, 0); tri.position.set(0, ty, tz); tri.scale.z = 0.3; P.body.add(tri);
+      for (let i = 0; i < 5; i++) { const d = ball(0xffffff, 0.022, 0.022, 0.01, { lo: true }); d.position.set((i - 2) * 0.07, ty + 0.08 - Math.abs(i - 2) * 0.06, tz + 0.05); d.rotation.x = 0.3; P.body.add(d); }
       if (P.tag) P.tag.visible = false;
-    } else if (neck.id === 'tag' && P.tag) { P.tag.scale.setScalar(1.6); }
+      if (P.collar) P.collar.visible = false;
+    } else if (neck.id === 'tag' && P.tag) {
+      // a big shiny name tag with a ring, hanging in front of the fluff
+      P.tag.scale.setScalar(2.2); P.tag.position.z += 0.02;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.009, 6, 16), mat(0xd9b030, { metal: true, gloss: true })); ring.position.copy(P.tag.position); ring.position.y += 0.15; P.body.add(ring);
+      const paw = ball(0xb07a10, 0.045, 0.045, 0.008, { lo: true }); paw.position.copy(P.tag.position); paw.position.z += 0.025; P.body.add(paw);
+    }
   }
   if (body) {
+    // the garment hugs the body over the fluff (each body piece again, a little bigger), with sleeves on the front legs
     const g = new THREE.Group();
-    const shell = ball(body.color, bodyW * 1.06, 0.47, bodyLen * 0.8); shell.position.set(0, P.dims.bodyY + 0.02, 0.03); g.add(shell);
-    if (body.id === 'mytee' && outfit.design) { const t = designTex(outfit.design, [3, 2]); if (t) { shell.material = shell.material.clone(); shell.material.map = t; shell.material.color.set(0xffffff); shell.material.needsUpdate = true; } }
-    if (body.id === 'tshirt') for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 6, 32), mat(0xffffff)); b.scale.set(bodyW * 1.08, 0.48, 1); b.position.set(0, P.dims.bodyY + 0.02, -bodyLen * 0.3 + i * bodyLen * 0.3); g.add(b); }
-    if (body.id === 'raincoat') { const hood = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.02, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(body.color)); hood.rotation.x = -0.5; hood.position.set(0, headR * 0.05, -headR * 0.1); P.head.add(hood); }
-    if (body.id === 'hanbok') { const coll = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.05, 8, 32), mat(0xffffff)); coll.position.set(0, P.dims.bodyY + 0.2, bodyLen * 0.58); coll.rotation.x = Math.PI / 2 - 0.5; g.add(coll); const knot = ball(0x7ec8ff, 0.07, 0.05, 0.04); knot.position.set(0.08, P.dims.bodyY + 0.02, bodyLen * 0.86); g.add(knot); }
-    if (body.id === 'sweater') { const tn = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.08, 10, 32), mat(body.color)); tn.position.set(0, P.dims.bodyY + 0.2, bodyLen * 0.6); tn.rotation.x = Math.PI / 2 - 0.5; g.add(tn); }
+    const kind = body.id === 'tshirt' ? 'stripe' : body.id === 'sweater' ? 'knit' : null;
+    const m = clothMat(body.color, kind, body.id === 'raincoat' ? { gloss: true } : {});
+    if (body.id === 'mytee' && outfit.design) { const t = designTex(outfit.design, [3, 2]); if (t) { m.map = t; m.color.set(0xffffff); m.needsUpdate = true; } }
+    const parts = P.bodyParts && P.bodyParts.length ? P.bodyParts : [];
+    for (const bp of parts) { const c = new THREE.Mesh(bp.geometry, m); c.position.copy(bp.position); c.rotation.copy(bp.rotation); c.scale.set(bp.scale.x + pd, bp.scale.y + pd, bp.scale.z + pd); c.userData.part = 'body'; g.add(c); }
+    if (!parts.length) { const shell = ball(body.color, bodyW * 1.06, 0.47, bodyLen * 0.8); shell.position.set(0, bodyY + 0.02, 0.03); shell.material = m; g.add(shell); }
+    const sleeveM = body.id === 'hanbok' ? clothMat(0xffffff, 'saek') : m;
+    for (const leg of P.legs) if (leg.userData.front) {
+      const r = 0.12 * (P.K?.legW || 1) + pd * 0.9, len = Math.max(0.04, legLen * 0.45);
+      const sl = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 16), sleeveM); sl.position.y = -0.02 - len * 0.5; sl.castShadow = true; leg.add(sl);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(r * 0.98, 0.022, 8, 24), mat(body.id === 'raincoat' ? 0xffffff : new THREE.Color(body.color).multiplyScalar(0.8).getHex())); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.02 - len - r * 0.4; leg.add(cuff);
+    }
+    const fz = bodyLen * 0.96 + pd; // the front of the chest, outside the cloth
+    if (body.id === 'raincoat') {
+      const hood = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.04 + hp * 1.2, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(body.color, { gloss: true })); hood.rotation.x = -0.55; hood.position.set(0, headR * 0.02, -headR * 0.14); hood.userData.part = 'head'; P.head.add(hood);
+      const brim = new THREE.Mesh(new THREE.TorusGeometry(headR * 1.0 + hp * 1.2, headR * 0.06, 8, 36, Math.PI * 1.2), mat(body.color, { gloss: true })); brim.rotation.set(-0.55 + Math.PI / 2, 0, -Math.PI * 0.1); brim.position.copy(hood.position); P.head.add(brim);
+      for (const y of [0.1, -0.06]) { const b = ball(0x3a7bd5, 0.035, 0.035, 0.02, { gloss: true }); b.position.set(0, bodyY + y, fz + 0.01); g.add(b); }
+    }
+    if (body.id === 'hanbok') {
+      // 꼬까 한복: a pink jacket, a white collar band crossing in a V, a blue 고름 bow with two long ribbons
+      for (const s of [-1, 1]) { const band = ball(0xffffff, 0.05, 0.2, 0.03); band.position.set(s * 0.09, bodyY + 0.08, fz); band.rotation.set(0.35, 0, s * 0.55); g.add(band); }
+      const knot = ball(0x3f7fe0, 0.06, 0.05, 0.04); knot.position.set(0.1, bodyY - 0.05, fz + 0.02); g.add(knot);
+      for (const s of [0, 1]) { const rb = ball(0x3f7fe0, 0.035, 0.17, 0.015); rb.position.set(0.1 + s * 0.06, bodyY - 0.21, fz + 0.01); rb.rotation.z = s ? -0.12 : 0.15; g.add(rb); }
+    }
+    if (body.id === 'sweater') { const tn = new THREE.Mesh(new THREE.TorusGeometry(0.27 + pd * 1.4, 0.09, 12, 36), clothMat(body.color, 'knit')); tn.position.set(0, bodyY + 0.2, bodyLen * 0.6 + pd * 0.6); tn.rotation.x = Math.PI / 2 - 0.5; g.add(tn); if (P.collar) P.collar.visible = false; if (P.tag) P.tag.visible = false; }
+    if (body.id === 'tshirt') { const nb = new THREE.Mesh(new THREE.TorusGeometry(0.25 + pd * 1.4, 0.04, 8, 32), mat(0xffffff)); nb.position.set(0, bodyY + 0.18, bodyLen * 0.6 + pd * 0.6); nb.rotation.x = Math.PI / 2 - 0.5; g.add(nb); }
     g.traverse(o => { if (o.isMesh) o.castShadow = true; });
     P.body.add(g);
   }

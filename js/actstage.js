@@ -2,6 +2,7 @@
 // in a little 3D set, with props, camera moves, hit-stop, shake, flashes and particles.
 // About 4 seconds; tap to skip. Used by the result popup of the day's schedule.
 import * as THREE from 'three';
+import { FUR_LIGHT } from './fur.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { BREEDS, buildPet, applyPose } from './model.js';
 import { mat, ball, mesh, rbox, lerp, SPH, SPH_LO } from './lib.js';
@@ -1038,7 +1039,7 @@ export function playAct3D(host, act, desc, opts = {}) {
     flashA *= Math.pow(0.00005, dt); flashEl.style.opacity = flashA.toFixed(3);
     if (ctx.speedLines && tc < ACT_END && dt > 0) for (let i = 0; i < 2; i++) if (Math.random() < 0.8) fx.streak(V3(pet.rig.position.x + rnd(0.5, 2.5), rnd(0.15, 1.3), rnd(-0.8, 1.6)), -rnd(9, 14));
     sun.target.position.copy(pet.rig.position); sun.position.set(pet.rig.position.x + 2.5, 6, pet.rig.position.z + 4);
-    r.render(scene, cam);
+    FUR_LIGHT.value.setRGB(1, 1, 1); r.render(scene, cam);
     if (t >= DUR && !finished) { finished = true; host.classList.add('end'); resolveDone(); }
     if (finished && t >= DUR + 2.5) stop();
   }

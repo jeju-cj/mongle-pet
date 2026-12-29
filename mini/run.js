@@ -151,7 +151,7 @@ pet.rig.add(pet.body); scene.add(pet.rig);
 function buildOurPet(d) {
   if (pet.P) pet.body.remove(pet.P.root);
   const g = Math.max(0.35, d.g ?? 0.5); // a newborn can't run: show at least a toddler
-  const P = buildPet(d.sp, d.breed, null, { coat: d.coat, eye: d.eye, g, weight: d.weight, outfit: d.outfit || {} });
+  const P = buildPet(d.sp, d.breed, null, { coat: d.coat, eye: d.eye, g, weight: d.weight, outfit: d.outfit || {}, shells: 8 });
   P.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   applyPose(P, 0, 0, 0, 0); P.root.updateMatrixWorld(true);
   const size = new THREE.Box3().setFromObject(P.root).getSize(V3());

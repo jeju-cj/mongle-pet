@@ -1,7 +1,13 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.4';
+export const BUILD = '1.0.5';
 export const NOTES = {
+  '1.0.5': [
+    '새 모습 : 우리 아이가 새 모습이 됐어요 - 크고 반짝이는 눈, 촘촘하고 보송한 솜털, 촉촉한 코, 통통한 몸, 짧고 굵은 다리, 털 난 발과 분홍 젤리 발바닥',
+    '위젯 : 바탕화면 펫과 위젯도 새 모습으로 바뀌어요',
+    '옷 개선 : 줄무늬 티·노란 우비·겨울 니트·꼬까 한복을 털 위로 입히고 소매도 달았어요',
+    '액세서리 개선 : 털모자·귤 모자·동글 안경·반다나·이름표를 크게, 털에 묻히지 않게 고쳤어요'
+  ],
   '1.0.4': [
     '새 기능 : 방의 가구를 꾹 누르면 위에 동그란 메뉴가 떠요 (옮기기·돌리기·색깔 바꾸기·창고에 넣기, 꾸미기 안 들어가도 돼요)',
     '새 기능 : 가구 색깔 바꾸기 - 8가지 색으로 바꾸고, 원래 색으로도 돌아가요',
