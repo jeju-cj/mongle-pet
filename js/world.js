@@ -1,7 +1,7 @@
 // 3D world: room/yard, the pet's body language and brain, touch, care props, decorating, weather and time.
 import * as THREE from 'three';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
-import { LOOK, mat, ball, lerp } from './lib.js';
+import { LOOK, mat, ball, lerp, rbox } from './lib.js';
 import { BREEDS, buildPet, applyPose, strideLen } from './model.js';
 import { FUR_LIGHT } from './fur.js';
 import { ROOM, WALLS, FLOORS, CATALOG, buildShell, buildYard, makeFurniture, applyTint } from './room.js';
@@ -779,28 +779,46 @@ fm.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => {
   burst(selected.position.clone().add(new THREE.Vector3(0, fmTop * 0.7, 0)), starTex, 6, 0.7, 0.16);
   sfx.place(); buzz(10); persist();
 });
-// small pictures of furniture for the 창고 window, drawn once and kept
+// small pictures for the 창고 window and the shop board, drawn once and kept
 const thumbCache = {};
+function renderThumbs(list) { // list of [key, () => THREE.Object3D]
+  const need = list.filter(([k]) => !thumbCache[k]);
+  if (!need.length) return;
+  let r = null;
+  try {
+    r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.setSize(176, 176, false); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+    const sc = new THREE.Scene(); const pm = new THREE.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment(r), 0.04).texture; pm.dispose();
+    r.toneMappingExposure = 0.85; sc.add(new THREE.HemisphereLight(0xfffaf2, 0xd8c8b8, 0.6)); const dl = new THREE.DirectionalLight(0xfff1e0, 1.8);
+    dl.position.set(2, 4, 3); sc.add(dl);
+    const cm = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
+    for (const [k, make] of need) {
+      const g = make(); sc.add(g); g.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), d = Math.max(sz.x, sz.y * 1.2, sz.z) * 2.25;
+      cm.position.set(c.x + d * 0.45, c.y + d * 0.55, c.z + d * 0.72); cm.lookAt(c);
+      r.render(sc, cm); thumbCache[k] = r.domElement.toDataURL('image/png'); sc.remove(g);
+    }
+  } catch (e) { /* no pictures: names only */ }
+  if (r) { r.dispose(); r.forceContextLoss?.(); }
+}
 export function itemThumbs(types) {
-  const need = [...new Set(types)].filter(t => !thumbCache[t] && CATALOG.some(c => c.id === t && !c.custom));
-  if (need.length) {
-    let r = null;
-    try {
-      r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-      r.setSize(176, 176, false); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
-      const sc = new THREE.Scene(); const pm = new THREE.PMREMGenerator(r); sc.environment = pm.fromScene(new RoomEnvironment(r), 0.04).texture; pm.dispose();
-      r.toneMappingExposure = 0.85; sc.add(new THREE.HemisphereLight(0xfffaf2, 0xd8c8b8, 0.6)); const dl = new THREE.DirectionalLight(0xfff1e0, 1.8); dl.position.set(2, 4, 3); sc.add(dl);
-      const cm = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
-      for (const t of need) {
-        const g = makeFurniture({ uid: -1, type: t, x: 0, z: 0, rot: -0.55 }); sc.add(g); g.updateMatrixWorld(true);
-        const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), d = Math.max(sz.x, sz.y * 1.2, sz.z) * 2.25;
-        cm.position.set(c.x + d * 0.45, c.y + d * 0.55, c.z + d * 0.72); cm.lookAt(c);
-        r.render(sc, cm); thumbCache[t] = r.domElement.toDataURL('image/png'); sc.remove(g);
-      }
-    } catch (e) { /* no pictures: the window shows names only */ }
-    if (r) { r.dispose(); r.forceContextLoss?.(); }
-  }
+  renderThumbs([...new Set(types)].filter(t => CATALOG.some(c => c.id === t && !c.custom)).map(t => [t, () => makeFurniture({ uid: -1, type: t, x: 0, z: 0, rot: -0.55 })]));
   const o = {}; for (const t of types) o[t] = thumbCache[t] || ''; return o;
+}
+// little 3D props for things that are not furniture: mart goods, the salon, the yard, adoption
+const PROP_MAKERS = {
+  premium: () => { const g = new THREE.Group(); const bag = rbox(0.5, 0.62, 0.26, 0.08, 0xffe3b5); bag.position.y = 0.31; g.add(bag); const band = rbox(0.52, 0.18, 0.27, 0.04, 0xff8a5c); band.position.y = 0.36; g.add(band); const bone = ball(0xfff6e6, 0.1, 0.05, 0.02); bone.position.set(0, 0.36, 0.14); g.add(bone); for (let i = 0; i < 5; i++) { const k = ball(0xb5743a, 0.05, 0.04, 0.05, { lo: true }); k.position.set(-0.3 + i * 0.13, 0.03, 0.25 + (i % 2) * 0.05); g.add(k); } return g; },
+  snack: () => { const g = new THREE.Group(); const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.56, 16), mat(0xffe9c7)); bar.rotation.z = Math.PI / 2; bar.position.y = 0.12; g.add(bar); for (const x of [-0.3, 0.3]) for (const z of [-0.07, 0.07]) { const k = ball(0xffe9c7, 0.1); k.position.set(x, 0.12, z); g.add(k); } return g; },
+  shampoo: () => { const g = new THREE.Group(); const b = rbox(0.34, 0.6, 0.2, 0.09, 0x8fd3ff); b.position.y = 0.3; g.add(b); const lab = rbox(0.26, 0.26, 0.21, 0.04, 0xffffff); lab.position.y = 0.3; g.add(lab); const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 16), mat(0xff8fb1)); cap.position.y = 0.66; g.add(cap); const pump = rbox(0.16, 0.05, 0.06, 0.02, 0xff8fb1); pump.position.set(0.06, 0.74, 0); g.add(pump); for (let i = 0; i < 3; i++) { const bb = ball(0xffffff, 0.05 + i * 0.015, undefined, undefined, { gloss: true }); bb.position.set(-0.22 + i * 0.12, 0.72 + i * 0.07, 0.05); g.add(bb); } return g; },
+  medicine: () => { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.42, 24), mat(0xffffff)); b.position.y = 0.21; g.add(b); const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.1, 24), mat(0xff6b6b)); cap.position.y = 0.47; g.add(cap); const c1 = rbox(0.14, 0.04, 0.02, 0.01, 0xff6b6b), c2 = rbox(0.04, 0.14, 0.02, 0.01, 0xff6b6b); c1.position.set(0, 0.22, 0.17); c2.position.set(0, 0.22, 0.17); g.add(c1, c2); for (let i = 0; i < 3; i++) { const p = new THREE.Group(); const a = ball(0xffd34d, 0.06, 0.06, 0.06, { lo: true }), bb = ball(0xffffff, 0.06, 0.06, 0.06, { lo: true }); a.position.x = -0.04; bb.position.x = 0.04; p.add(a, bb); p.position.set(0.3 + i * 0.05, 0.05, 0.1 - i * 0.12); p.rotation.y = i; g.add(p); } return g; },
+  toyball: () => { const g = new THREE.Group(); const b = ball(0xff7f60, 0.26, undefined, undefined, { gloss: true }); b.position.y = 0.26; g.add(b); const st = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.035, 8, 40), mat(0xffffff)); st.position.y = 0.26; st.rotation.x = 0.5; g.add(st); const st2 = st.clone(); st2.rotation.set(0.5, Math.PI / 2, 0); g.add(st2); return g; },
+  salon: () => { const g = new THREE.Group(); for (const s of [-1, 1]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 8, 24), mat(0xff8fb1)); ring.position.set(s * 0.12, 0.12, 0.25); g.add(ring); const blade = rbox(0.06, 0.04, 0.5, 0.02, 0xd9e1ea, { gloss: true, metal: true }); blade.position.set(s * 0.04, 0.12, -0.05); blade.rotation.y = -s * 0.25; g.add(blade); } const pin = ball(0x8a7a6e, 0.03); pin.position.set(0, 0.15, 0.05); g.add(pin); const comb = rbox(0.5, 0.04, 0.12, 0.02, 0x8fd3ff); comb.position.set(0.15, 0.03, -0.3); g.add(comb); return g; },
+  yard: () => { const g = new THREE.Group(); const grass = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.62, 0.08, 32), mat(0x9ed97a)); grass.position.y = 0.04; g.add(grass); const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.4, 10), mat(0x8a5a3c)); tr.position.y = 0.28; g.add(tr); const top = ball(0x5fae5a, 0.32, 0.28, 0.32); top.position.y = 0.62; g.add(top); for (let i = 0; i < 5; i++) { const a = i * 1.3, o = ball(0xff9a1f, 0.06, undefined, undefined, { gloss: true }); o.position.set(Math.cos(a) * 0.26, 0.58 + (i % 2) * 0.12, Math.sin(a) * 0.26); g.add(o); } for (let i = 0; i < 4; i++) { const f = ball([0xff8fb1, 0xffd34d, 0xffffff, 0xb69cf0][i], 0.05); f.position.set(-0.4 + i * 0.12, 0.1, 0.35); g.add(f); } return g; },
+  adopt: () => { const g = new THREE.Group(); for (const s of [-1, 1]) { const b = ball(0xff7f9a, 0.2, undefined, undefined, { gloss: true }); b.position.set(s * 0.15, 0.42, 0); g.add(b); } const c = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.42, 32), mat(0xff7f9a, { gloss: true })); c.rotation.z = Math.PI; c.position.y = 0.2; g.add(c); return g; }
+};
+export function propThumbs(keys) {
+  renderThumbs(keys.filter(k => PROP_MAKERS[k]).map(k => ['p:' + k, PROP_MAKERS[k]]));
+  const o = {}; for (const k of keys) o[k] = thumbCache['p:' + k] || ''; return o;
 }
 export function delSel() {
   if (!selected) return;

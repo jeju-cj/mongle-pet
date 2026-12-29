@@ -6,7 +6,7 @@ import { BUILD, NOTES } from './updates.js';
 import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, STAGE_WEEKS, ageText, SEASONS, seasonOf, josa, growthOf } from './data.js';
 import * as sim from './sim.js';
 import * as W from './world.js';
-import { portrait, petSprites, facePortrait } from './sprites.js';
+import { portrait, petSprites, facePortrait, wearThumb } from './sprites.js';
 import * as SNS from './sns.js';
 import { playScene } from './scene.js';
 import { playAct3D } from './actstage.js';
@@ -151,6 +151,129 @@ function renderInv() {
 $('inv-x').onclick = () => { W.buzz(6); closeInv(); };
 $('invpop').addEventListener('click', e => { if (e.target.id === 'invpop') closeInv(); });
 W.hooks.onStored = def => showTip('📦', `${def.name}${josa(def.name, '을', '를').slice(-1)} 창고에 넣었어요. 창고에서 다시 꺼내거나 팔 수 있어요`, () => openInv(), '창고 열기', 6000);
+// ---------- 가게: a floating shop window. Categories down the left, a board of items with pictures and prices on the right ----------
+const SHOP_TABS = [['mart', '마트', '🛒'], ['gear', '펫용품', '🐾'], ['wear', '옷·소품', '👕'], ['furn', '가구', '🪑'], ['salon', '미용실', '✂'], ['estate', '부동산', '🏡'], ['adopt', '입양', '💗']];
+const FURN_NOTE = {
+  box: '아이가 쏙 들어가서 자요. 처음부터 있는 침대예요',
+  tangerine: '방이 상큼하게 밝아져요',
+  teddy: '아이 옆에 두는 폭신한 친구예요',
+  plant: '방에 초록 잎을 더해요',
+  bed: '아이가 올라가서 폭신하게 자요',
+  toybox: '장난감이 가득한 상자예요',
+  lamp: '밤에 방을 따뜻하게 밝혀요',
+  rug: '바닥에 까는 동그란 러그예요. 아이가 위를 걸어 다녀요',
+  table: '작은 티 테이블이에요',
+  shelf: '책과 소품을 올려 두는 책장이에요',
+  house: '아이만의 작은 집이에요',
+  tower: '고양이가 좋아하는 높은 캣타워예요',
+  sofa: '방이 아늑해지는 미니 소파예요'
+};
+const WEAR_NOTE = {
+  ribbon: '머리 위에 크고 또렷한 물방울 리본을 달아요',
+  tag: '목에 반짝이는 금색 이름표를 걸어요',
+  scarf: '목에 파란 반다나를 둘러요',
+  glasses: '눈 앞에 동그란 안경을 씌워요',
+  beanie: '머리에 폭신한 니트 털모자를 씌워요',
+  crown: '머리 위에 동그란 귤 모자를 얹어요',
+  tshirt: '파랑·하양 줄무늬 티를 입어요. 앞발에 소매가 있어요',
+  raincoat: '반짝이는 노란 우비와 모자를 입어요',
+  sweater: '눈꽃 무늬 겨울 니트와 목폴라를 입어요',
+  hanbok: '분홍 저고리에 색동 소매, 파란 고름의 꼬까 한복이에요'
+};
+let shopOpen = false, shopSel = null, shopDraw = 0;
+function openShop(tab) {
+  closeSheet(); if (questOpen) toggleQuest(false); if (starOpen) closeStar(); if (invOpen) closeInv(); W.closeFm();
+  if (tab) shopTab = tab;
+  shopOpen = true; shopSel = null; $('shoppop').hidden = false; renderShop(); sheetTip('shop');
+}
+function closeShop() { shopOpen = false; $('shoppop').hidden = true; $('shop-card').style.transform = ''; }
+function shopItems() {
+  const cat = G.pet.sp === 'cat', w = G.wardrobe, R = G.room;
+  const inRoom = t => R.items.filter(i => i.type === t).length + (R.yardItems || []).filter(i => i.type === t).length, inStore = t => R.store.filter(x => x === t).length;
+  if (shopTab === 'mart') return GOODS.map(g => ({ id: g.id, kind: 'good', name: g.name, price: g.price, note: g.note, badge: G.bag[g.id] ? `가방 ${G.bag[g.id]}` : '', pic: ['prop', g.id] }));
+  if (shopTab === 'gear') return CATALOG.filter(c => c.gear && !(c.cat && !cat)).map(c => { const n = inRoom(c.id) + inStore(c.id); return { id: c.id, kind: 'gear', name: c.name, price: c.price, note: c.note, badge: inRoom(c.id) ? '방에 있어요' : inStore(c.id) ? '창고에 있어요' : '', own: n > 0, pic: ['item', c.id] }; });
+  if (shopTab === 'furn') return CATALOG.filter(c => !c.gear && !c.custom && !(c.id === 'tower' && !cat)).map(c => ({ id: c.id, kind: 'furn', name: c.name, price: c.price, note: FURN_NOTE[c.id] || '방을 꾸며요', badge: inStore(c.id) ? `창고 ${inStore(c.id)}` : inRoom(c.id) ? `방에 ${inRoom(c.id)}` : '', pic: ['item', c.id] }));
+  if (shopTab === 'wear') return WEAR.filter(x => !x.custom).map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; return { id: x.id, kind: 'wear', name: x.name, price: x.price, note: WEAR_NOTE[x.id] || '', badge: on ? '입는 중' : own ? '보유' : '', own, on, slot: x.slot, pic: ['wear', x.id, x.slot] }; });
+  if (shopTab === 'salon') return [{ id: 'salon', kind: 'salon', name: '털 다듬기', price: 200, note: `털이 자라면 덥수룩해져요. 지금 털 길이 ${Math.round(G.pet.hidden.fur * 100)}%예요. 다듬으면 깔끔해져요`, badge: '', pic: ['prop', 'salon'] }];
+  if (shopTab === 'estate') return [{ id: 'yard', kind: 'estate', name: '마당', price: 2000, note: '귤나무·풀장·꽃밭이 있는 마당이 열려요. 밖에서도 함께 놀아요', badge: G.yardOwned ? '열림' : '', own: G.yardOwned, pic: ['prop', 'yard'] }];
+  if (shopTab === 'adopt') { const n = 1 + G.others.length, price = ADOPT_PRICE[n]; return [{ id: 'adopt', kind: 'adopt', name: '새 가족 입양', price: n < MAX_PETS ? price : 0, note: n < MAX_PETS ? `지금 ${n}마리, 최대 ${MAX_PETS}마리예요. 아이마다 따로 자라고, 이름표를 눌러 바꿔 가며 돌봐요` : '이미 세 아이와 함께 살고 있어요', badge: n >= MAX_PETS ? '가득' : '', own: n >= MAX_PETS, pic: ['prop', 'adopt'] }]; }
+  return [];
+}
+function shopPic(p) {
+  if (p[0] === 'item') return W.itemThumbs([p[1]])[p[1]];
+  if (p[0] === 'prop') return W.propThumbs([p[1]])[p[1]];
+  return '';
+}
+function renderShop() {
+  if (!shopOpen) return;
+  const items = shopItems();
+  $('shop-coins').textContent = won(G.coins);
+  $('shop-tabs').innerHTML = SHOP_TABS.map(([id, n, ic]) => `<button data-st="${id}" class="${shopTab === id ? 'on' : ''}"><i>${ic}</i><span>${n}</span></button>`).join('');
+  const board = $('shop-board');
+  board.innerHTML = items.map(it => {
+    const pic = it.pic[0] === 'wear' ? '' : shopPic(it.pic);
+    const poor = !it.own && it.price > G.coins;
+    return `<button class="sb-it ${it.on ? 'on' : ''} ${poor ? 'poor' : ''}" data-si="${it.id}"><div class="sb-pic" data-pic="${it.pic.join(':')}">${pic ? `<img src="${pic}" alt="">` : '<i class="sb-load"></i>'}${it.badge ? `<em>${esc(it.badge)}</em>` : ''}</div><b>${esc(it.name)}</b><span class="sb-price">${it.own && it.kind !== 'furn' && it.kind !== 'good' ? '✓' : it.price ? `<i class="coin-i"></i>${won(it.price)}` : '무료'}</span></button>`;
+  }).join('');
+  $('shop-tabs').querySelectorAll('[data-st]').forEach(b => b.onclick = () => { W.buzz(6); shopTab = b.dataset.st; shopSel = null; board.scrollTop = 0; renderShop(); });
+  board.querySelectorAll('[data-si]').forEach(b => b.onclick = () => { W.buzz(8); shopSel = b.dataset.si; renderShopDetail(); });
+  renderShopDetail();
+  // the pet wearing each item: drawn one by one after the window is up, so it opens at once
+  const job = ++shopDraw, wants = [...board.querySelectorAll('[data-pic^="wear:"]')];
+  const p = G.pet, opts = { coat: p.coat, eye: p.eye, g: Math.max(0.3, Math.min(1, 0.3 + p.week / 74)), weight: p.hidden.weight };
+  const next = () => {
+    if (job !== shopDraw || !shopOpen || !wants.length) return;
+    const el = wants.shift(), [, id, slot] = el.dataset.pic.split(':');
+    const u = wearThumb(p.sp, p.breed, opts, slot, id);
+    if (u) el.querySelector('.sb-load')?.replaceWith(Object.assign(new Image(), { src: u, alt: '' }));
+    setTimeout(next, 30);
+  };
+  setTimeout(next, 60);
+}
+function renderShopDetail() {
+  const d = $('shop-detail');
+  const it = shopSel && shopItems().find(x => x.id === shopSel);
+  if (!it) { d.hidden = true; return; }
+  const p = G.pet;
+  const pic = it.pic[0] === 'wear' ? wearThumb(p.sp, p.breed, { coat: p.coat, eye: p.eye, g: Math.max(0.3, Math.min(1, 0.3 + p.week / 74)), weight: p.hidden.weight }, it.slot, it.id) : shopPic(it.pic);
+  let btn = '';
+  if (it.kind === 'good') btn = `<button class="pill" data-sd="buy">사기 · ${won(it.price)}코인</button>`;
+  if (it.kind === 'gear') btn = it.own ? `<button class="pill ghost" disabled>${esc(it.badge)}</button>` : `<button class="pill" data-sd="buy">사서 방에 놓기 · ${won(it.price)}코인</button>`;
+  if (it.kind === 'furn') btn = `<button class="pill" data-sd="buy">${it.badge.startsWith('창고') ? '창고에서 꺼내 놓기' : `사서 놓기 · ${it.price ? won(it.price) + '코인' : '무료'}`}</button>`;
+  if (it.kind === 'wear') btn = it.own ? `<button class="pill" data-sd="wear">${it.on ? '벗기기' : '입히기'}</button>` : `<button class="pill" data-sd="buy">사서 입히기 · ${won(it.price)}코인</button>`;
+  if (it.kind === 'salon') btn = `<button class="pill" data-sd="buy">다듬기 · 200코인</button>`;
+  if (it.kind === 'estate') btn = it.own ? `<button class="pill" data-sd="go">마당으로 가기</button>` : `<button class="pill" data-sd="buy">마당 열기 · 2,000코인</button>`;
+  if (it.kind === 'adopt') btn = it.own ? '' : `<button class="pill" data-sd="buy">입양하기 · ${won(it.price)}코인</button>`;
+  d.innerHTML = `<button class="sd-x" data-sd="x" aria-label="닫기">✕</button><div class="sd-pic">${pic ? `<img src="${pic}" alt="">` : ''}</div><h4>${esc(it.name)}</h4><p>${esc(it.note)}</p>${it.badge ? `<small class="sd-badge">${esc(it.badge)}</small>` : ''}<div class="sd-btns">${btn}</div>`;
+  d.hidden = false; d.classList.remove('in'); void d.offsetWidth; d.classList.add('in');
+  d.querySelectorAll('[data-sd]').forEach(b => b.onclick = () => shopAct(it, b.dataset.sd, b));
+}
+function shopAct(it, act, el) {
+  if (act === 'x') { shopSel = null; renderShopDetail(); return; }
+  const pay = n => { if (G.coins < n) { noMoney(n - G.coins, el); return false; } G.coins -= n; coinFx(-n); return true; };
+  if (it.kind === 'good') { const g = GOODS.find(x => x.id === it.id); if (!pay(g.price)) return; G.bag[g.id] = (G.bag[g.id] || 0) + g.qty; W.buzz(10); persist(); }
+  if (it.kind === 'gear') {
+    if (W.getPlace() !== 'room') { showTip('🏠', '방에 있을 때 놓을 수 있어요', null, '', 3500); return; }
+    const r = W.addItem(it.id); if (r.need) { noMoney(r.need, el); return; }
+    W.buzz(15); hud(); persist(true); closeShop(); showTip('🐾', `${it.name}${josa(it.name, '을', '를').slice(-1)} 방에 놓았어요. ${it.note}`, null, '', 6000); return;
+  }
+  if (it.kind === 'furn') { const r = W.addItem(it.id); if (r.need) { noMoney(r.need, el); return; } firstReward('deco'); W.buzz(12); hud(); persist(true); closeShop(); showTip('🪑', `${it.name}${josa(it.name, '을', '를').slice(-1)} 놓았어요. 꾹 누르면 옮기거나 돌릴 수 있어요`, null, '', 5000); return; }
+  if (it.kind === 'wear') {
+    const x = WEAR.find(w => w.id === it.id), w = G.wardrobe;
+    if (act === 'buy') { if (!pay(x.price)) return; w.owned.push(x.id); w.wearing[x.slot] = x.id; }
+    else if (w.wearing[x.slot] === x.id) delete w.wearing[x.slot]; else w.wearing[x.slot] = x.id;
+    W.rebuildPet(); W.say(w.wearing[x.slot] ? '어때, 잘 어울려?' : '시원하다!'); W.buzz(10); persist(); refreshSprites();
+  }
+  if (it.kind === 'salon') { if (!pay(200)) return; sim.careFx(G, 'groom'); W.rebuildPet(); W.say('머리 했어!'); persist(); }
+  if (it.kind === 'estate') {
+    if (act === 'go' || G.yardOwned) { closeShop(); W.goPlace('yard'); return; }
+    if (!pay(2000)) return; G.yardOwned = true; persist(true); closeShop(); toast('마당이 열렸어요!'); W.goPlace('yard'); return;
+  }
+  if (it.kind === 'adopt') { const price = ADOPT_PRICE[1 + G.others.length]; if (G.coins < price) return noMoney(price - G.coins, el); closeShop(); AD.extra = price; AD.modeDays = 56; adoptStep(1); return; }
+  hud(); renderShop();
+}
+$('shop-x').onclick = () => { W.buzz(6); closeShop(); };
+$('shoppop').addEventListener('click', e => { if (e.target.id === 'shoppop') closeShop(); });
 // 몽글 at the top middle: one cloud that fills up, the number inside it
 function hudMongle() {
   const b = $('hud-mongle'); if (!b || !G.pet) return;
@@ -275,6 +398,7 @@ function firstReward(kind) {
 let sheetName = null;
 const TITLES = { care: '돌보기', day: '하루 일과', deco: '집 꾸미기', shop: '가게', more: '더보기' };
 function openSheet(name) {
+  if (name === 'shop') { openShop(); return; }
   if (sheetName === name) { closeSheet(); return; }
   if (questOpen) { questOpen = false; $('quest').hidden = true; }
   W.closeFm(); sheetName = name; W.setMode(name === 'deco' ? 'deco' : 'care');
@@ -865,6 +989,7 @@ let questOpen = false, questSeen = '';
 swipeAway($('quest'), ['up', 'left', 'right'], () => toggleQuest(false), () => $('quest').scrollTop < 2);
 swipeAway($('sp-card'), ['down'], () => closeStar(), () => $('sp-body').scrollTop < 2);
 swipeAway($('inv-card'), ['down'], () => closeInv(), () => $('inv-body').scrollTop < 2);
+swipeAway($('shop-card'), ['down'], () => closeShop(), () => $('shop-board').scrollTop < 2 && $('shop-detail').hidden);
 function toggleQuest(force) {
   questOpen = force ?? !questOpen;
   $('quest').hidden = !questOpen; $('mission-chip').setAttribute('aria-expanded', questOpen);

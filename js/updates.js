@@ -1,7 +1,13 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.6';
+export const BUILD = '1.0.7';
 export const NOTES = {
+  '1.0.7': [
+    '가게 새 단장 : 가게를 누르면 창이 떠요. 왼쪽에서 종류를 고르고, 오른쪽에서 물건 그림과 가격을 한눈에 보고, 누르면 효과 설명이 나와요',
+    '가게 : 옷·소품은 우리 아이가 입은 모습으로 보여 주고, 가구도 가게에서 바로 사서 놓아요',
+    '위젯 : 산책 위젯을 가로·세로로 크게 늘리면 우리 아이가 사방으로 천천히 돌아다니고 중간중간 앉아서 쉬어요',
+    '몽글런 : 카메라가 더 멀리서 비춰서 앞이 멀리 보이고, 속도를 조금 낮춰 장애물을 피할 시간이 넉넉해졌어요'
+  ],
   '1.0.6': [
     '오류수정 : 밤에 털이 보라색으로 보이던 문제 - 이제 언제나 원래 털 색이에요',
     '털 개선 : 자글자글하던 털을 매끈하고 보송하게, 흰 털이 회색으로 보이지 않게 고쳤어요'

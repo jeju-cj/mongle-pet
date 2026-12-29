@@ -87,3 +87,16 @@ export function petSprites(sp, breed, opts) {
     return out;
   } catch (e) { return null; }
 }
+// the pet wearing one shop item, for the shop board (lighter fluff so it is quick to draw)
+const wearCache = {};
+export function wearThumb(sp, breed, opts, slot, item) {
+  const key = [sp, breed, opts.coat, slot, item].join(':');
+  if (wearCache[key]) return wearCache[key];
+  try {
+    if (!r) setup();
+    const P = buildPet(sp, breed, null, Object.assign({}, opts, { outfit: { [slot]: item }, shells: 5 }));
+    scene.add(P.root); pose(P, 'idle'); P.root.rotation.y = 0.5; frameTo(P, 0.1);
+    wearCache[key] = shot(); scene.remove(P.root);
+    return wearCache[key];
+  } catch (e) { return ''; }
+}

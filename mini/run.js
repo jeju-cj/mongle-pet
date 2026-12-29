@@ -18,7 +18,7 @@ function send(m) { if (parentWin) parentWin.postMessage(Object.assign({ mongleMi
 
 // ---------- tuning (보통 난이도) ----------
 const TUNE = {
-  speed0: 6.6, speed1: 10.2, rampDist: 1100, // m/s, grows with distance
+  speed0: 5.8, speed1: 8.9, rampDist: 1300, // slower so there is time to see what comes (Dec 30) // m/s, grows with distance
   grav: -27, jump1: 7.9, jump2: 7.9,
   hpMax: 100, drain0: 1.6, drain1: 2.2, hit: 18, pit: 26, treat: 18, bigTreat: 35,
   inv: 1.3, winDist: 1000
@@ -44,11 +44,11 @@ $('gl').appendChild(R.domElement);
 const scene = new THREE.Scene();
 const SKY_TOP = '#5fb8ff', SKY_BOT = '#e8f7ff';
 scene.background = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, SKY_TOP); g.addColorStop(0.7, SKY_BOT); g.addColorStop(1, SKY_BOT); x.fillStyle = g; x.fillRect(0, 0, 4, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-scene.fog = new THREE.Fog(0xe8f7ff, 26, 70);
+scene.fog = new THREE.Fog(0xe8f7ff, 34, 85);
 const cam = new THREE.PerspectiveCamera(40, VW / VH, 0.1, 120);
 scene.add(new THREE.HemisphereLight(0xfff4ea, 0xa8c8a0, 1.0));
 const sun = new THREE.DirectionalLight(0xfff2dc, 2.4); sun.position.set(3, 8, 5); sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 6, bottom: -6, near: 1, far: 30 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -10, right: 14, top: 7, bottom: -7, near: 1, far: 30 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
 const rimL = new THREE.DirectionalLight(0xffe2f0, 0.7); rimL.position.set(-4, 3, -4); scene.add(rimL);
 
@@ -236,7 +236,7 @@ function genPiece() {
   if (d > 0.25) kinds.push('combo', 'pitlow');
   if (d > 0.5) kinds.push('combo', 'tallhang', 'pit2');
   let k = world.genX < 14 ? 'flat' : pick(kinds);
-  const gap = (a, b) => rnd(a, b) * (1 - d * 0.2);
+  const gap = (a, b) => rnd(a, b) * (1 - d * 0.12);
   let len = 0;
   if (k === 'flat') { len = rnd(7, 10); addGround(x, x + len); coinLine(x + 1.2, x + len - 1, 0.55); }
   else if (k === 'low') { len = rnd(8, 11) * (1 - d * 0.15); addGround(x, x + len); const ox = x + len * 0.55; addObs(pick(['rock', 'wall', 'bush']), ox); coinLine(x + 1, ox - 2.4, 0.55); coinArc(ox - 2.1, ox + 2.1, 1.3); }
@@ -442,8 +442,8 @@ function step(dt) {
   }
   world.items = world.items.filter(i => !i.taken);
   // more track ahead, tidy up behind
-  while (world.genX < P.x + 45) genPiece();
-  while (world.decoX < P.x + 50) genDeco();
+  while (world.genX < P.x + 55) genPiece();
+  while (world.decoX < P.x + 60) genDeco();
   cleanup(P.x);
   if (P.hp <= 0) { P.dead = true; P.deadT = 0; snd.over(); buzz([60, 40, 80]); shakeA = 0.3; pop('헉, 기운이 없어요…', V3(P.x, 2, 0), 'mid'); }
 }
@@ -489,8 +489,9 @@ function render(dt) {
   if ((P.dash > 0 || P.speed > 9.6) && state === 'run' && !P.dead && Math.random() < (P.dash > 0 ? 0.9 : 0.25)) streak();
   tickParts(dt);
   // camera rides alongside, a little ahead; wider and shakier while dashing
-  const lead = 2.3, bigK = (P.scale - 1) * 0.9;
-  const goal = V3(P.x + lead, 1.5 + Math.max(0, P.y) * 0.35 + bigK, 5.3 + bigK * 2.2), look = V3(P.x + lead, 0.85 + Math.max(0, P.y) * 0.3 + bigK * 0.6, 0);
+  // pulled back and looking further ahead, so obstacles show up early enough to react (Dec 30)
+  const lead = 4.4, bigK = (P.scale - 1) * 0.9;
+  const goal = V3(P.x + lead, 2.1 + Math.max(0, P.y) * 0.3 + bigK, 8.6 + bigK * 2.2), look = V3(P.x + lead, 1.0 + Math.max(0, P.y) * 0.25 + bigK * 0.6, 0);
   const cf = state === 'intro' ? 1 : Math.min(1, dt * 6);
   cam.position.lerp(goal, cf); camLook.lerp(look, cf);
   if (cam.position.x < goal.x - 3) cam.position.x = goal.x; // after falling and jumping ahead
