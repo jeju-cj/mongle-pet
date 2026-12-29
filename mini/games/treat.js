@@ -11,8 +11,8 @@
     { k: 'gold', e: '🌟', pts: 50, w: 4, r: 24, gold: true }
   ];
   var BAD = [
-    { k: 'poop', e: '💩', pts: -15, w: 12, r: 22, bad: true, stun: 0.8 },
-    { k: 'chest', e: '🌰', pts: -5, w: 8, r: 20, bad: true, stun: 1.2 }
+    { k: 'poop', e: '💩', pts: -10, w: 7, r: 22, bad: true, stun: 0.6 },
+    { k: 'chest', e: '🌰', pts: -5, w: 4, r: 20, bad: true, stun: 0.8 }
   ];
   function pickKind(s) {
     var fever = s.time <= FEVER, list = GOOD.concat(BAD), tot = 0;
@@ -28,7 +28,7 @@
   }
   function spawn(s) {
     var d = pickKind(s), fever = s.time <= FEVER;
-    var vy = (150 + rnd(s) * 90 + s.t * 2.2) * (fever ? 1.15 : 1);
+    var vy = (105 + rnd(s) * 60 + s.t * 1.4) * (fever ? 1.1 : 1); // 몽글펫 보통: 천천히 떨어져요
     s.it.push({ id: s.nid++, d: d, x: 60 + rnd(s) * (W - 120), y: -30, vy: vy, vx: (rnd(s) - 0.5) * 50, rot: rnd(s) * 6, spin: (rnd(s) - 0.5) * 5 });
   }
   function step(s, inp) {
@@ -52,14 +52,14 @@
     for (var p = 0; p < 2; p++) movePl(s, p, inp[p] || emptyInput());
     for (var i = s.it.length - 1; i >= 0; i--) {
       var it = s.it[i];
-      it.vy += 120 * DT; it.y += it.vy * DT; it.x += it.vx * DT; it.rot += it.spin * DT;
+      it.vy += 70 * DT; it.y += it.vy * DT; it.x += it.vx * DT; it.rot += it.spin * DT;
       if (it.x < 30 || it.x > W - 30) it.vx = -it.vx;
       var caught = false, who = -1, wd = 1e9;
       for (var q = 0; q < 2; q++) { // 둘 다 닿으면 더 가까운 쪽이 먹어요
         var o = s.pl[q];
         if (o.stun > 0) continue;
         var dx = it.x - o.x, dy = it.y - (o.y - 40);
-        if (Math.abs(dx) < 46 && dy > -40 && dy < 30 && Math.abs(dx) < wd) { wd = Math.abs(dx); who = q; }
+        if (Math.abs(dx) < 60 && dy > -50 && dy < 34 && Math.abs(dx) < wd) { wd = Math.abs(dx); who = q; }
       }
       if (who >= 0) { catchIt(s, who, it); caught = true; }
       if (caught) { s.it.splice(i, 1); continue; }
@@ -76,10 +76,10 @@
     o.munch = Math.max(0, o.munch - DT); o.dashCd = Math.max(0, o.dashCd - DT);
     if (o.stun > 0) { o.stun -= DT; o.vx *= 0.85; o.x += o.vx * DT; return; }
     var want = 0;
-    var top = SPEED * (p === 1 ? 0.8 : 1); // 컴퓨터 상대는 조금 느려요 (보통 난이도)
+    var top = SPEED * (p === 1 ? 0.68 : 1.08); // 컴퓨터 상대는 조금 느려요 (보통 난이도)
     if (inp.tp) { var d = inp.tx - o.x; want = Math.abs(d) < 6 ? 0 : clamp(d * 9, -top, top); }
     else if (inp.dx) want = inp.dx * top;
-    if (pressed(s, p, inp, 'a') && o.dashCd <= 0) { o.dash = 0.18; o.dashCd = 0.9; ev(s, 'jump'); s.fx.push({ k: 'dust', x: o.x, y: GROUND + 6, t: 0, dir: o.face }); }
+    if (pressed(s, p, inp, 'a') && o.dashCd <= 0) { o.dash = 0.18; o.dashCd = 0.6; ev(s, 'jump'); s.fx.push({ k: 'dust', x: o.x, y: GROUND + 6, t: 0, dir: o.face }); }
     if (o.dash > 0) { o.dash -= DT; want = (want ? sign(want) : o.face) * DASH; }
     o.vx += (want - o.vx) * Math.min(1, DT * 14);
     o.x = clamp(o.x + o.vx * DT, 40, W - 40);
@@ -156,7 +156,7 @@
       if (it.d.gold) { ctx.fillStyle = 'rgba(255,230,120,' + (0.35 + 0.25 * Math.sin(s.t * 12)) + ')'; ctx.beginPath(); ctx.arc(0, 0, it.d.r + 10, 0, 7); ctx.fill(); }
       ctx.font = (it.d.r * 2) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(it.d.e, 0, 0);
       ctx.restore();
-      ctx.fillStyle = it.d.bad ? 'rgba(120,40,20,0.18)' : 'rgba(0,0,0,0.12)'; ctx.beginPath(); ctx.ellipse(it.x, GROUND + 20, 18 * Math.min(1, it.y / GROUND), 5, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = it.d.bad ? 'rgba(120,40,20,0.18)' : 'rgba(0,0,0,0.12)'; ctx.beginPath(); ctx.ellipse(it.x, GROUND + 20, Math.max(0.5, 18 * Math.min(1, it.y / GROUND)), 5, 0, 0, 7); ctx.fill();
     });
     // 선수
     for (var p = 0; p < 2; p++) {
@@ -170,16 +170,25 @@
     drawImpacts(ctx, s);
     s.tx.forEach(function (t) { var k = t.t / (t.big ? 1.6 : 0.9); ctx.globalAlpha = 1 - Math.max(0, k - 0.6) / 0.4; txtOutline(ctx, t.txt, t.x, t.y - k * (t.big ? 20 : 40), t.big ? 56 : 22, t.c); ctx.globalAlpha = 1; });
     var tl = Math.ceil(s.time);
-    scoreHud(ctx, view, s.pl[0].sc, s.pl[1].sc, (fever ? '간식 폭풍 ×2 · ' : '') + tl + '초');
+    scoreHud(ctx, view, s.pl[0].sc, s.pl[1].sc, fever ? '간식 폭풍 ×2' : '');
+    // 남은 시간: 크게 (10초부터 빨갛게 콩닥콩닥)
+    if (s.start <= 0 && s.over < -1) {
+      var hurry = s.time <= 10, beat = hurry ? 1 + Math.max(0, Math.sin((s.time % 1) * Math.PI)) * 0.18 : 1;
+      ctx.save(); ctx.translate(W - 86, 52); ctx.scale(beat, beat);
+      ctx.fillStyle = hurry ? 'rgba(255,90,70,0.92)' : 'rgba(20,28,50,0.6)'; ctx.beginPath(); ctx.arc(0, 0, 40, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 40, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (s.time / TIME)); ctx.stroke();
+      txtOutline(ctx, String(tl), 0, -2, 38, '#fff'); txt(ctx, '초', 0, 26, 12, '#fff');
+      ctx.restore();
+    }
     if (s.start > 0) banner(ctx, s.start > 1.1 ? '간식 받기!' : '시작!', '끌어서 움직이고, 버튼으로 휙 달려요. 💩🌰는 피해요');
     if (s.over > -2 && s.overT > 0.8) banner(ctx, s.msg, '최고 콤보 ' + s.pl[0].best);
   }
   GAMES.push({
     id: 'treat', music: 'beach', name: '간식 받기', sub: '떨어지는 간식을 받아요', color: '#ff9a6b',
-    controls: 'drag', mirror: false, labels: { a: '휙!', b: '' }, dragOffset: 0,
+    controls: 'drag', mirror: false, labels: { a: '', b: '' }, dragOffset: 0, dashBtn: true,
     bands: ['#8fd3ff', '#7ccf6a'],
     shakeOn: { splat: 5, hit: 3, power: 3 }, calm: ['item'],
-    help: '하늘에서 간식이 떨어져요. 화면을 끌면 우리 아이가 따라가고, 휙! 버튼을 누르면 빠르게 달려요. 연달아 받으면 콤보로 점수가 두 배, 세 배가 되고, 마지막 15초는 간식 폭풍이라 점수가 두 배예요. 💩와 🌰는 맞으면 잠깐 어지러워요.',
+    help: '하늘에서 간식이 떨어져요. 화면을 끌면 우리 아이가 따라가고, 오른쪽 아래 휙! 버튼을 누르면 빠르게 달려요. 연달아 받으면 콤보로 점수가 두 배, 세 배가 되고, 마지막 15초는 간식 폭풍이라 점수가 두 배예요. 💩와 🌰는 맞으면 잠깐 어지러워요.',
     create: create, step: step, render: render, ai: ai, result: result
   });
 })();

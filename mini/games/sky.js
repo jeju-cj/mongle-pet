@@ -610,7 +610,16 @@
     s.it.forEach(function (it) {
       var bob = Math.sin(it.t * 6) * 3, col = it.k === 'P' ? '#ff5a3c' : it.k === 'B' ? '#3a6fd8' : '#ffd24a';
       ctx.save(); ctx.translate(it.x, it.y + bob);
-      if (it.k === 'M') { if (shiny(it)) { ctx.fillStyle = 'rgba(255,250,200,0.6)'; ctx.beginPath(); ctx.arc(0, 0, 19, 0, 7); ctx.fill(); col = '#fff2a0'; } ctx.scale(Math.cos(it.t * 5), 1); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, 11, 0, 7); ctx.fill(); ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 2; ctx.stroke(); txt(ctx, '귤', 0, 1, 11, '#8a5a00'); }
+      if (it.k === 'M') { // 금화
+        if (shiny(it)) { ctx.fillStyle = 'rgba(255,250,200,0.6)'; ctx.beginPath(); ctx.arc(0, 0, 20, 0, 7); ctx.fill(); }
+        var sx2 = Math.cos(it.t * 5); ctx.scale(Math.abs(sx2) < 0.15 ? 0.15 * Math.sign(sx2 || 1) : sx2, 1);
+        var cg = ctx.createRadialGradient(-4, -5, 1, 0, 0, 13); cg.addColorStop(0, '#fff6c0'); cg.addColorStop(0.45, shiny(it) ? '#ffe46a' : '#ffcc33'); cg.addColorStop(1, '#d99a00');
+        ctx.fillStyle = '#b07800'; ctx.beginPath(); ctx.arc(1.5, 1.5, 12, 0, 7); ctx.fill();
+        ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(0, 0, 12, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#a06c00'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(0, 0, 8.5, 0, 7); ctx.stroke();
+        ctx.fillStyle = '#a06c00'; ctx.beginPath(); for (var si = 0; si < 10; si++) { var ra = si % 2 ? 2.6 : 5.6, an2 = -Math.PI / 2 + si * Math.PI / 5; ctx[si ? 'lineTo' : 'moveTo'](Math.cos(an2) * ra, Math.sin(an2) * ra); } ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(-7, -8, 3, 3);
+      }
       else if (it.k === 'S') { var sg = ctx.createRadialGradient(0, 0, 2, 0, 0, 16); sg.addColorStop(0, '#fff'); sg.addColorStop(0.5, '#7fd8ff'); sg.addColorStop(1, 'rgba(60,160,255,0.2)'); ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(0, 0, 16, 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = '#1e6fb8'; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(7, -5); ctx.lineTo(6, 3); ctx.lineTo(0, 9); ctx.lineTo(-6, 3); ctx.lineTo(-7, -5); ctx.closePath(); ctx.fill(); }
       else { ctx.fillStyle = col; rrect(ctx, -14, -12, 28, 24, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); txt(ctx, it.k, 0, 1, 15, '#fff'); }
       ctx.restore();
@@ -749,7 +758,7 @@
     bands: ['#1f8fb5', '#1f8fb5'], // 남는 화면 칸 색
     local: { side: true }, // 한 폰 둘이서: 가로 폰 한 화면에 나란히
     shakeOn: { boom: 5, lose: 8, garbage: 4 }, calm: ['boom', 'score', 'item', 'hit'], // 이 일이 생기면 화면이 살짝 흔들림 (격추는 잦아서 멈춤·번쩍임 없음)
-    help: '목숨은 5개. 둘이서 할 때는 한쪽 목숨이 다 떨어지면 끝, 혼자 할 때는 10초 안에 누르면 이어하기로 계속 날아요. 손가락을 화면에 대고 끌면 비행기가 따라 움직이고, 총은 저절로 쏴요. 가운데 흰 점에만 맞지 않으면 돼요. P는 화력(10단계, 다 채우면 기체가 진화), B는 폭탄, 파란 방패는 보호막(총알 3번 막기), 귤 동전은 점수예요. 동전은 연달아 먹을수록 값이 올라가고(200→3,000), 반짝일 때 먹으면 두 배! 내가 떨군 동전을 놓치면 처음 값으로 돌아가요. 비행기 밑 주황 게이지가 차면 모아쏘기: 1칸 귤 대포, 2칸 + 유도탄, 3칸 귤 태풍. 격추되면 먹은 P와 폭탄이 흩어지고 1단계부터 다시 시작해요. 위험할 땐 폭탄으로 총알을 지워요. 둘이 같이 날며 먹구름 비행선을 물리치고, 점수가 높은 쪽이 이겨요.',
+    help: '목숨은 5개. 둘이서 할 때는 한쪽 목숨이 다 떨어지면 끝, 혼자 할 때는 10초 안에 누르면 이어하기로 계속 날아요. 손가락을 화면에 대고 끌면 비행기가 따라 움직이고, 총은 저절로 쏴요. 가운데 흰 점에만 맞지 않으면 돼요. P는 화력(10단계, 다 채우면 기체가 진화), B는 폭탄, 파란 방패는 보호막(총알 3번 막기), 금화는 점수예요. 동전은 연달아 먹을수록 값이 올라가고(200→3,000), 반짝일 때 먹으면 두 배! 내가 떨군 동전을 놓치면 처음 값으로 돌아가요. 비행기 밑 주황 게이지가 차면 모아쏘기: 1칸 귤 대포, 2칸 + 유도탄, 3칸 귤 태풍. 격추되면 먹은 P와 폭탄이 흩어지고 1단계부터 다시 시작해요. 위험할 땐 폭탄으로 총알을 지워요. 둘이 같이 날며 먹구름 비행선을 물리치고, 점수가 높은 쪽이 이겨요.',
     create: create, step: step, render: render, ai: ai, result: result
   });
 })();

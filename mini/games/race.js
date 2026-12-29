@@ -14,6 +14,7 @@
       else if (r < 0.85) { var gap = Math.floor(rnd(s) * 3); LN.forEach(function (lx, li) { if (li !== gap) ob.push({ y: y, x: lx, k: 'cone' }); }); }
       else ob.push({ y: y, x: x, k: 'puddle' });
       if (rnd(s) < 0.5) it.push({ y: y + 150, x: LN[Math.floor(rnd(s) * 3)], k: rnd(s) < 0.4 ? 'box' : 'coin' });
+      if (rnd(s) < 0.55) { var cl = LN[Math.floor(rnd(s) * 3)]; for (var cc = 0; cc < 3; cc++) it.push({ y: y + 60 + cc * 34, x: cl, k: 'coin' }); } // 몽글펫: 동전 줄
     }
     return { ob: ob, it: it };
   }

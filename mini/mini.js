@@ -5,6 +5,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var stage = $('stage'), cv = $('cv'), ctx = cv.getContext('2d');
   var q = new URLSearchParams(location.search), gid = q.get('g') || 'treat';
+  if (gid === 'run') { location.replace('run.html' + location.search); return; } // 몽글런 is a 3D page of its own
   var G = GAMES.filter(function (g) { return g.id === gid; })[0] || GAMES[0];
   var LVL = { lvl: 1, delay: 3 }; // 보통
   var s = null, running = false, acc = 0, last = 0, aiMem = {}, aiQ = [], scale = 1, offX = 0, offY = 0, dpr = 1;
@@ -111,9 +112,11 @@
     SFX.init(); SFX.play('go');
     if (typeof MUSIC !== 'undefined') MUSIC.play(G.music || 'beach');
   }
+  var dashN = 0, dashDown = false;
+  function myInput() { var i = Object.assign({}, Input.get(0) || emptyInput()); if (G.dashBtn) { i.an = (i.an || 0) + dashN; i.a = i.a || dashDown; } return i; }
   function tick() {
     if (hitStop > 0) { hitStop--; return; }
-    G.step(s, [Input.get(0) || emptyInput(), aiInput()]); playEv(s);
+    G.step(s, [myInput(), aiInput()]); playEv(s);
     var r = G.result(s); if (r) endMatch(r);
   }
   function raw() { // 이번 판에서 번 것 (코인 계산은 몽글펫이 해요)
@@ -162,6 +165,13 @@
   }
   document.addEventListener('visibilitychange', function () { last = performance.now(); acc = 0; if (document.hidden && typeof MUSIC !== 'undefined') MUSIC.stop(); });
 
+  // big dash button (간식 받기): an HTML button so it is always easy to see and press
+  if (G.dashBtn) {
+    var db = document.createElement('button'); db.className = 'dash'; db.innerHTML = '<b>휙!</b><small>달리기</small>'; stage.appendChild(db);
+    var press = function (e) { e.preventDefault(); e.stopPropagation(); dashN++; dashDown = true; db.classList.add('on'); if (navigator.vibrate) navigator.vibrate(14); SFX.play('btn'); };
+    var rel = function (e) { e.preventDefault(); dashDown = false; db.classList.remove('on'); };
+    db.addEventListener('pointerdown', press); db.addEventListener('pointerup', rel); db.addEventListener('pointercancel', rel); db.addEventListener('pointerleave', rel);
+  }
   // ---------- 처음 화면 ----------
   var allowed = false;
   $('inName').textContent = G.name; $('inSub').textContent = G.sub; $('inHelp').textContent = G.help;

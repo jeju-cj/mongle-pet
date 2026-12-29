@@ -1,7 +1,14 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '0.9.4';
+export const BUILD = '1.0.0';
 export const NOTES = {
+  '1.0.0': [
+    '새 미니게임 : 몽글런 - 우리 아이가 3D로 끝없이 달려요 (점프·이단 점프·슬라이드, 금화·간식, 자석·대시·거대화)',
+    '활동 장면 : 우리 아이가 3D로 직접 하는 장면으로 새로 만들었어요 (프리스비 잡기, 장애물 넘기, 수영, 품에 안기기 등)',
+    '간식 받기 : 큰 휙! 버튼, 남은 시간 크게, 조금 쉬워졌어요',
+    '몽글 레이싱 동전 더 많이 / 몽글 비행대 금화로 바뀜 / 게임마다 코인을 비슷하게 맞췄어요',
+    '펫스타그램 : 하루 3개까지 올려요'
+  ],
   '0.9.3': [
     '오류수정 : 앱을 켜면 빈 펫스타그램 창이 떠서 화면이 막히던 문제',
     '활동 장면 : 하루 일과 활동을 하면 우리 아이가 직접 하는 장면이 나와요',

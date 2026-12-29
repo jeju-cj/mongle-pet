@@ -12,7 +12,7 @@ const BRANDS = [
   ['한라산 캠핑', '산책 가방', '산책'], ['포근침구', '포근 방석', '꿀잠'], ['돌하르방 가구', '원목 가구', '집꾸미기']
 ];
 const COMMENTS = ['너무 귀여워요', '오늘도 힐링', '심장 아파요 귀여워서', '이름이 뭐예요?', '우리 애랑 친구해요', '팬이에요', '표정 장인', '사랑스러워', '매일 보러 와요', '저 털 만지고 싶다'];
-export const POSTS_PER_DAY = 2;
+export const POSTS_PER_DAY = 3;
 
 export function open(S) {
   if (!S.sns) S.sns = { on: false, handle: '', followers: 0, posts: [], offers: [], day: { date: '', posts: 0 }, earned: 0, coinsDay: { date: '', n: 0 } };

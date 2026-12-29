@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>몽글런</title>
+<link rel="stylesheet" href="mini.css">
+<link rel="stylesheet" href="run.css">
+</head><body>
+<div id="stage" class="run">
+  <div id="gl"></div>
+  <div id="hud">
+    <div class="hp"><i class="hp-ico"></i><div class="hp-bar"><b id="hpFill"></b><s id="hpLoss"></s></div></div>
+    <div class="score"><span class="coin-ico"></span><b id="coinN">0</b><em id="distN">0m</em></div>
+  </div>
+  <div id="pwr" class="pwr"></div>
+  <div id="pops"></div>
+  <div id="vig"></div>
+  <div id="flash"></div>
+  <div id="count"></div>
+  <button id="btnJump" class="rb jump" aria-label="점프"><b>점프</b><small>두 번 누르면 이단 점프</small></button>
+  <button id="btnSlide" class="rb slide" aria-label="슬라이드"><b>슬라이드</b><small>꾹 누르기</small></button>
+  <button id="quit" class="quit" aria-label="그만하기">✕</button>
+  <div id="intro" class="card on"><div class="box">
+    <h1>몽글런</h1><p class="sub" id="inSub">우리 아이가 끝없이 달려요</p>
+    <p class="help">우리 아이가 저절로 달려요. 왼쪽 <b>점프</b>를 누르면 폴짝, 공중에서 한 번 더 누르면 <b>이단 점프</b>! 오른쪽 <b>슬라이드</b>를 꾹 누르면 몸을 낮춰 미끄러져요. 금화를 모으고, 바위·나무 상자는 뛰어넘고, 위에 매달린 깃발 줄은 슬라이드로 지나가요. 구멍에 빠지면 기운이 많이 줄어요. 기운은 달리는 동안 조금씩 줄어드니 간식을 먹어 채워 주세요. 자석·대시·거대화 아이템도 있어요!</p>
+    <p class="pay" id="inPay">몽글펫과 이어지는 중…</p>
+    <div class="row"><button id="inGo" class="go">달리기!</button><button id="inBack" class="ghost">돌아가기</button></div>
+  </div></div>
+  <div id="result" class="card"><div class="box">
+    <h1 id="resTitle"></h1><p id="resSub" class="sub"></p>
+    <div class="res-stats"><span>달린 거리 <b id="resDist">0m</b></span><span>금화 <b id="resCoin">0</b></span><span>간식 <b id="resTreat">0</b></span></div>
+    <div id="resCoins" class="coins"></div>
+    <div class="row"><button id="resAgain" class="go">한 판 더</button><button id="resHome" class="ghost">방으로</button></div>
+  </div></div>
+</div>
+<script src="util.js"></script>
+<script src="music.js"></script>
+<script type="importmap">{"imports":{"three":"../js/vendor/three.module.min.js"}}</script>
+<script type="module" src="run.js"></script>
+</body></html>

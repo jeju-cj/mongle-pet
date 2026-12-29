@@ -3,12 +3,13 @@ import { load, save, newPet, exportBackup, importBackup, wipe, today } from './s
 import { BREEDS, EYES, WEAR } from './model.js';
 import { WALLS, FLOORS, CATALOG } from './room.js';
 import { BUILD, NOTES } from './updates.js';
-import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, STAGE_WEEKS, ageText, SEASONS, seasonOf, josa } from './data.js';
+import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, STAGE_WEEKS, ageText, SEASONS, seasonOf, josa, growthOf } from './data.js';
 import * as sim from './sim.js';
 import * as W from './world.js';
 import { portrait, petSprites, facePortrait } from './sprites.js';
 import * as SNS from './sns.js';
 import { playScene } from './scene.js';
+import { playAct3D } from './actstage.js';
 import * as D from './design.js';
 
 const $ = id => document.getElementById(id);
@@ -120,6 +121,7 @@ function hudMongle() {
 // ---------- 놀이터: mini-games from 협재오락실, starring our own pet (mini/index.html in a full-screen frame) ----------
 const MINI_COST = 10, MINI_CAP = 400, MINI_GAME_CAP = 150;
 const MINIS = [
+  { id: 'run', name: '몽글런', sub: '3D로 끝없이 달리기', icon: '💨', c: '#7a5cff', isNew: true },
   { id: 'treat', name: '간식 받기', sub: '떨어지는 간식 받기', icon: '🍪', c: '#ff9a6b' },
   { id: 'bread', name: '붕어빵 가게', sub: '아이가 사장님', icon: '🐟', c: '#d9893a' },
   { id: 'race', name: '몽글 레이싱', sub: '달려서 동전 줍기', icon: '🏃', c: '#e8433a' },
@@ -128,11 +130,16 @@ const MINIS = [
 let miniEl = null, miniSprites = null, miniSpritesKey = '';
 function miniCoins(g, win, r) { // how many game coins one round is worth (normal level, before the daily limit)
   let c = 0;
-  if (g === 'bread') c = r.money / 500 + (win ? 20 : 0);
-  else if (g === 'race') c = r.coins * 5 + (r.fin ? 10 : 0) + (win ? 25 : 0);
-  else if (g === 'sky') c = r.score / 2500;
-  else c = r.score / 20 + (win ? 20 : 0);
+  // tuned so one normal round pays about 70–130 coins in every game (AI-vs-AI runs, Dec 29)
+  if (g === 'bread') c = r.money / 600 + (win ? 20 : 0);
+  else if (g === 'race') c = r.coins * 1.3 + (r.fin ? 10 : 0) + (win ? 25 : 0);
+  else if (g === 'sky') c = r.score / 2600 + (win ? 15 : 0);
+  else if (g === 'run') c = r.coins / 6 + r.dist / 15 + (win ? 15 : 0);
+  else c = r.score / 25 + (win ? 20 : 0);
   return Math.max(0, Math.min(MINI_GAME_CAP, Math.round(c || 0)));
+}
+function petDesc(p = G.pet) { // what the 3D scenes need to build our pet
+  return { sp: p.sp, breed: p.breed, coat: p.coat, eye: p.eye, g: growthOf(p.week), weight: p.hidden.weight, outfit: p === G.pet ? G.wardrobe.wearing : {}, old: p.week > 364 ? Math.min(1, (p.week - 364) / 200) : 0 };
 }
 function petSpriteSet(p, wear) {
   try { return petSprites(p.sp, p.breed, { coat: p.coat, eye: p.eye, g: Math.max(0.3, Math.min(1, 0.3 + p.week / 74)), weight: p.hidden.weight, outfit: wear || {} }); } catch (e) { return null; }
@@ -148,7 +155,7 @@ function openMini(id) {
   closeSheet();
   petSpritesNow();
   miniEl = document.createElement('div'); miniEl.className = 'mini-wrap';
-  miniEl.innerHTML = `<iframe src="mini/index.html?g=${id}&v=${BUILD}" title="미니게임" allow="autoplay"></iframe>`;
+  miniEl.innerHTML = `<iframe src="${id === 'run' ? 'mini/run.html?' : `mini/index.html?g=${id}&`}v=${BUILD}" title="미니게임" allow="autoplay"></iframe>`;
   document.body.appendChild(miniEl);
   W.setPaused?.(true);
 }
@@ -160,7 +167,7 @@ addEventListener('message', e => {
   const d = e.data, p = G.pet;
   if (d.t === 'ready') {
     const o = G.others.find(x => x && stageOf(x.week).id !== 'newborn');
-    miniPost({ t: 'init', sprites: miniSprites, name: p.name, cat: p.sp === 'cat', rival: o ? petSpriteSet(o) : null, rivalName: o ? o.name : '귤이', pay: miniPayLine() });
+    miniPost({ t: 'init', sprites: miniSprites, pet: petDesc(), name: p.name, cat: p.sp === 'cat', rival: o ? petSpriteSet(o) : null, rivalName: o ? o.name : '귤이', pay: miniPayLine() });
   } else if (d.t === 'ask') {
     const mg = sim.mongleNow(p);
     if (mg < MINI_COST) { miniPost({ t: 'deny', why: `몽글이 ${MINI_COST - mg} 모자라요. ${sim.mongleWait(p, MINI_COST)}분쯤 뒤면 차요` }); return; }
@@ -304,7 +311,7 @@ function careHtml() {
     ${t('walkbtn', '마당 나가기', G.yardOwned ? '' : '마당이 필요해요')}
   </div>
   <p class="label">놀이터 · 한 판에 몽글 ${MINI_COST} · 오늘 받을 코인 ${Math.max(0, MINI_CAP - (G.day.minigame || 0))}/${MINI_CAP}</p>
-  <div class="minis">${MINIS.map(m => `<button class="mg-g ${nb ? 'off' : ''}" data-mini="${m.id}" style="--c:${m.c}"><i>${m.icon}</i><b>${m.name}</b><small>${m.sub}</small></button>`).join('')}</div>
+  <div class="minis">${MINIS.map(m => `<button class="mg-g ${nb ? 'off' : ''} ${m.isNew ? 'feat' : ''}" data-mini="${m.id}" style="--c:${m.c}">${m.isNew ? '<em class="mg-new">NEW</em>' : ''}<i>${m.icon}</i><b>${m.name}</b><small>${m.sub}</small></button>`).join('')}</div>
   <p class="label">오늘 미션</p>
   <div class="chips">${G.day.missions.map(m => `<button data-mission="${m}" class="${G.day.done.includes(m) ? 'on' : ''}">${esc(MISSIONS.find(x => x[0] === m)[1])}<small>${G.day.done.includes(m) ? '완료' : '+20 · 누르면 시작'}</small></button>`).join('')}</div>
   <p class="label">방 바닥의 똥·발자국·장난감은 톡 누르면 치워져요.</p>`;
@@ -389,15 +396,17 @@ async function runSlotUI(actId, el) {
   if (r.coins) coinFx(r.coins);
   const head = `${sim.SLOTS[out.slot].name} · ${esc(r.act.name)}${out.first ? ' <small class="free">무료</small>' : ''}${out.great ? ' <small class="x2">기분 최고 ×2</small>' : ''}`;
   const gainsHtml = `<div class="gains">${Object.entries(r.gains).map(([k, v], i) => `<span class="${v < 0 ? 'minus' : ''}" style="animation-delay:${i * 0.12}s">${STATS.find(s => s[0] === k)[1]} ${v > 0 ? '+' : ''}${v}</span>`).join('')}${r.coins ? `<span class="${r.coins < 0 ? 'minus' : 'coin'}">코인 ${r.coins > 0 ? '+' : '−'}${won(Math.abs(r.coins))}</span>` : ''}${out.cost ? `<span class="minus">몽글 −${out.cost}</span>` : ''}</div>`;
-  const shown = modal(`<h3>${head}</h3><canvas class="actscene" id="act-cv"></canvas><div id="act-res" class="actres wait"><p>${esc(r.line)}</p>${gainsHtml}${mongleHtml(out.mongle, true)}</div>`, [['좋아요', 1]]);
-  const cvEl = $('act-cv');
+  const shown = modal(`<h3>${head}</h3><div class="actstage" id="act-st"></div><div id="act-res" class="actres wait"><p>${esc(r.line)}</p>${gainsHtml}${mongleHtml(out.mongle, true)}</div>`, [['좋아요', 1]]);
+  $('modal-card').classList.add('actcard');
+  const stEl = $('act-st'), resShow = () => { const res = $('act-res'); if (res) { res.classList.remove('wait'); res.classList.add('show'); } };
   let sc = null;
-  if (cvEl && cvEl.getContext) {
-    try { sc = playScene(cvEl, r.act, petSpritesNow(), { great: out.great, fail: !r.ok }); } catch (e) { sc = null; }
-    if (!sc) { const res = $('act-res'); if (res) res.classList.remove('wait'); cvEl.remove(); }
-    else sc.done.then(() => { const res = $('act-res'); if (res) { res.classList.remove('wait'); res.classList.add('show'); } if (out.great) W.buzz([20, 40, 20, 40, 60]); else W.buzz(12); });
-  } else { const res = $('act-res'); if (res) res.classList.remove('wait'); }
-  await shown; sc?.skip();
+  try { sc = playAct3D(stEl, r.act, petDesc(), { great: out.great, fail: !r.ok, sound: G.settings?.sound !== false }); W.setPaused?.(true); } catch (e) { sc = null; }
+  if (!sc) { // no 3D here: the simple picture version
+    stEl.outerHTML = '<canvas class="actscene" id="act-cv"></canvas>';
+    try { sc = playScene($('act-cv'), r.act, petSpritesNow(), { great: out.great, fail: !r.ok }); } catch (e) { sc = null; }
+  }
+  if (sc) sc.done.then(() => { resShow(); if (out.great) W.buzz([20, 40, 20, 40, 60]); else W.buzz(12); }); else resShow();
+  await shown; sc?.skip(); sc?.stop?.(); $('modal-card').classList.remove('actcard'); W.setPaused?.(false);
   showCoins(); W.rebuildPet(); hud();
   if (out.stageUp) {
     W.say('쑥 자랐어요!');
@@ -544,13 +553,13 @@ function snsHtml() {
   const offers = sn.offers.filter(o => !o.done && o.until > Date.now());
   return `<div class="row"><b>@${esc(sn.handle)}</b><span class="label" style="margin:0">${SNS.TIERS[t].name} · 팔로워 ${won(sn.followers)}${nx ? ` (다음 ${nx.name}: ${won(nx.at)})` : ''}</span></div>
     <p class="label">오늘의 유행 태그 #${SNS.trendToday()} · 오늘 올릴 수 있는 글 ${SNS.postsLeft(G)}개 · 지금까지 번 코인 ${won(sn.earned)}</p>
-    <button class="pill mint" id="sns-post" style="width:100%" ${SNS.postsLeft(G) > 0 ? '' : 'disabled'}>새 게시물 올리기</button>
+    ${SNS.postsLeft(G) > 0 ? `<button class="pill mint" id="sns-post" style="width:100%">새 게시물 올리기 <small>(오늘 ${SNS.postsLeft(G)}개 남음)</small></button>` : `<button class="pill done-today" id="sns-post" style="width:100%">오늘은 다 올렸어요 · 내일 다시 올려요</button>`}
     ${offers.length ? `<p class="label">협찬 제안</p>${offers.map(o => `<button class="act" data-offer="${o.id}"><b>${esc(o.brand)}</b><span>${esc(o.item)}을(를) 보내 줬어요. #${o.tag} 사진을 올려 주세요</span><em>+${won(o.reward)}</em></button>`).join('')}` : (t < 1 ? '<p class="label">팔로워 100명이 넘으면 협찬 제안이 들어와요.</p>' : '')}
     ${sn.posts.length ? `<p class="label">내 게시물</p><div class="album">${sn.posts.map(p => `<figure class="snsp"><img src="${p.url}" alt=""><figcaption>♥ ${won(p.likes)} · #${esc(p.tag)}${p.sponsor ? ' · 협찬' : ''}<br><small>${esc(p.comments[0] || '')}</small></figcaption></figure>`).join('')}</div>` : '<p class="label">아직 올린 글이 없어요.</p>'}`;
 }
 async function snsPostFlow(offerId, url) {
   const sn = SNS.open(G);
-  if (SNS.postsLeft(G) <= 0) { showTip('📱', '오늘은 두 개를 다 올렸어요. 내일 또 올려요', null, '', 5000); return; }
+  if (SNS.postsLeft(G) <= 0) { showTip('📱', `오늘은 ${SNS.POSTS_PER_DAY}개를 다 올렸어요. 내일 또 올려요`, null, '', 5000); return; }
   if (!url) {
     if (!G.album.length) { showTip('📷', '먼저 오른쪽 아래 카메라로 사진을 찍어요', () => { closeSheet(); W.takePhoto(); }, '찍기', 6000); return; }
     const pics = G.album.slice(-12).reverse();
