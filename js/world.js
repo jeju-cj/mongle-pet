@@ -1203,16 +1203,90 @@ export function startBrush() {
 const sudTex = spriteTex(x => { const g = x.createRadialGradient(28, 26, 2, 32, 32, 28); g.addColorStop(0, '#ffffff'); g.addColorStop(0.7, 'rgba(230,245,255,.95)'); g.addColorStop(1, 'rgba(200,230,255,0)'); x.fillStyle = g; x.beginPath(); x.arc(32, 32, 28, 0, 7); x.fill(); });
 const dropTex = spriteTex(x => { x.fillStyle = '#7ec8ff'; x.beginPath(); x.ellipse(32, 36, 12, 16, 0, 0, 7); x.fill(); x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.ellipse(27, 30, 3, 5, 0, 0, 7); x.fill(); });
 const furTex = spriteTex(x => { x.fillStyle = 'rgba(255,250,240,.95)'; for (let i = 0; i < 7; i++) { x.beginPath(); x.arc(32 + Math.cos(i) * 10, 32 + Math.sin(i * 1.7) * 9, 8, 0, 7); x.fill(); } });
+// soap foam: a thick white lather that rises out of the fluff and covers the body, plus piles of bubbles on top
+const FOAM_GEO = new THREE.SphereGeometry(1, 12, 9);
+const FOAM_MAT = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.2, sheen: 0.6, sheenColor: new THREE.Color(0xdff2ff), emissive: 0xffffff, emissiveIntensity: 0.22 });
+const LATHER_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 170; i++) { const px = Math.random() * 256, py = Math.random() * 256, r = 4 + Math.random() * Math.random() * 22;
+    x.strokeStyle = `rgba(170,200,225,${0.25 + Math.random() * 0.25})`; x.lineWidth = 1.5; x.beginPath(); x.arc(px, py, r, 0, 7); x.stroke();
+    x.fillStyle = 'rgba(255,255,255,.95)'; x.beginPath(); x.arc(px - r * 0.35, py - r * 0.35, r * 0.25, 0, 7); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); return t; })();
+const LATHER_MAT = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: LATHER_TEX, roughness: 0.55, sheen: 0.8, sheenColor: new THREE.Color(0xe6f4ff), emissive: 0xffffff, emissiveIntensity: 0.12 });
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Vector3();
+const inHead = m => { for (let o = m; o; o = o.parent) if (o === pet.head) return true; return false; };
+function foamParts() {
+  return (pet.fur || []).map(f => f[0]).filter(m => m.isMesh && m.geometry?.attributes?.normal).map(m => {
+    m.getWorldScale(_s); const area = m.geometry === FOAM_GEO ? 0 : (m.geometry.type === 'CapsuleGeometry' ? 0.6 : 1) * (_s.x * _s.y + _s.y * _s.z + _s.x * _s.z);
+    const head = inHead(m); return { m, area: area * (head ? 2.2 : 1), head, small: Math.min(_s.x, _s.y, _s.z) < 0.1 };
+  });
+}
+function lather(k) { // the white coat grows out through the fluff as the foam builds up (k 0..1)
+  if (!act.lather) {
+    act.lather = [];
+    const pad = pet.pad || 0.05;
+    for (const p of foamParts()) {
+      if (p.head || p.small || p.m.geometry.type === 'CapsuleGeometry') continue;
+      const sh = new THREE.Mesh(p.m.geometry, LATHER_MAT); sh.userData.noOutline = true; sh.raycast = () => {};
+      sh.position.copy(p.m.position); sh.rotation.copy(p.m.rotation);
+      p.m.parent.add(sh); p.m.parent.getWorldScale(_s);
+      act.lather.push({ sh, base: p.m.scale.clone(), extra: new THREE.Vector3((pad * 1.3 + 0.025) / _s.x, (pad * 1.3 + 0.025) / _s.y, (pad * 1.3 + 0.025) / _s.z), inner: new THREE.Vector3(-0.02 / _s.x, -0.02 / _s.y, -0.02 / _s.z) });
+    }
+    // a foam cap on the head: over the top and the back, stopping above the eyes
+    const hd = foamParts().filter(p => p.head).sort((a, b) => b.area - a.area)[0];
+    if (hd) {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 14, 0, Math.PI * 2, 0, Math.PI * 0.42), LATHER_MAT); cap.userData.noOutline = true; cap.raycast = () => {};
+      cap.position.copy(hd.m.position); cap.rotation.set(-0.38, 0, 0); hd.m.parent.add(cap); hd.m.parent.getWorldScale(_s);
+      addFoam(70, null, hd);
+      act.lather.push({ sh: cap, base: hd.m.scale.clone(), extra: new THREE.Vector3((pad * 1.3 + 0.03) / _s.x, (pad * 1.3 + 0.03) / _s.y, (pad * 1.3 + 0.03) / _s.z), inner: new THREE.Vector3(-0.02 / _s.x, -0.02 / _s.y, -0.02 / _s.z) });
+    }
+  }
+  for (const l of act.lather) { l.sh.scale.copy(l.base).add(_v.copy(l.inner).lerp(l.extra, k)); l.sh.visible = k > 0.01; }
+}
+function addFoam(count, near, rim) {
+  const parts = foamParts().filter(p => p.area > 0); if (!parts.length) return;
+  if (!act.foamSets) act.foamSets = new Map();
+  const pad = (pet.pad || 0.05) * 1.25;
+  const total = parts.reduce((a, p) => a + p.area, 0);
+  for (let i = 0; i < count && (act.foamN || 0) < 900; i++) {
+    let part;
+    if (rim) part = rim;
+    else if (near && i < count * 0.4) { let best = 1e9; for (const p of parts) { p.m.getWorldPosition(_v); const d = _v.distanceToSquared(near); if (d < best) { best = d; part = p; } } }
+    else { let x = Math.random() * total; for (const p of parts) { x -= p.area; if (x <= 0) { part = p; break; } } part = part || parts[0]; }
+    const m = part.m;
+    let set = act.foamSets.get(m);
+    if (!set) { set = { im: new THREE.InstancedMesh(FOAM_GEO, FOAM_MAT, 240), n: 0, base: [] }; set.im.count = 0; set.im.frustumCulled = false; set.im.raycast = () => {}; set.im.userData.noOutline = true; m.add(set.im); act.foamSets.set(m, set); }
+    if (set.n >= 240) continue;
+    const pos = m.geometry.attributes.position, nor = m.geometry.attributes.normal;
+    let k = 0, tries = 0;
+    do { k = Math.floor(Math.random() * pos.count); _n.fromBufferAttribute(nor, k); tries++; }
+    while (tries < 40 && (rim ? Math.abs(_n.y * 0.93 - _n.z * 0.37 - 0.25) > 0.09 // along the edge of the foam cap, to soften it
+      : part.head && !(_n.y > 0.3 || _n.z < -0.3))); // on the head: only the top and back, never over the face
+    m.getWorldScale(_s);
+    const world = Math.max(0.03, _s.x / Math.max(m.scale.x, 1e-3)); // the pet's own size
+    const r = (0.045 + Math.random() * Math.random() * 0.1) * world;
+    _v.fromBufferAttribute(pos, k);
+    const out = pad * world + r * 0.35;
+    _v.set(_v.x + _n.x * out / _s.x, _v.y + _n.y * out / _s.y, _v.z + _n.z * out / _s.z);
+    const sz = new THREE.Vector3(r / _s.x, r / _s.y, r / _s.z);
+    set.base[set.n] = { p: _v.clone(), s: sz };
+    _m4.compose(_v, _q, sz); set.im.setMatrixAt(set.n, _m4);
+    set.n++; set.im.count = set.n; set.im.instanceMatrix.needsUpdate = true; act.foamN = (act.foamN || 0) + 1;
+  }
+}
+function foamScale(k) { // 1 = full foam, 0 = rinsed away
+  if (act?.lather) lather(k);
+  if (!act?.foamSets) return;
+  for (const set of act.foamSets.values()) { for (let i = 0; i < set.n; i++) { const b = set.base[i]; _s.copy(b.s).multiplyScalar(Math.max(0.001, k * (0.85 + 0.15 * Math.sin(i * 7.1 + k * 9)))); _m4.compose(b.p, _q, _s); set.im.setMatrixAt(i, _m4); } set.im.instanceMatrix.needsUpdate = true; }
+}
+if (location.search.includes('debug')) window.__rub = n => { for (let i = 0; i < n; i++) { const parts = foamParts(); const m = parts[Math.floor(Math.random() * parts.length)].m; rubAt(m.getWorldPosition(new THREE.Vector3())); } };
+function clearFoam() { if (act?.foamSets) { for (const [part, set] of act.foamSets) { part.remove(set.im); set.im.dispose(); } act.foamSets = null; act.foamN = 0; } if (act?.lather) { for (const l of act.lather) l.sh.parent?.remove(l.sh); act.lather = null; } }
 function rubAt(point) {
   if (!act) return;
   if (act.kind === 'bath' && act.phase === 'rub') {
     act.foam += 1;
-    if (act.suds.length < 26) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sudTex, transparent: true, depthWrite: false }));
-      const local = pet.root.worldToLocal(point.clone());
-      s.position.copy(local); const sz = (0.18 + Math.random() * 0.12) / pet.scale; s.scale.set(sz, sz, 1);
-      pet.root.add(s); act.suds.push(s);
-    }
+    addFoam(act.foam < 36 ? 18 : 26, point); // where you rub, and all over, until the pet is a white foam ball
+    lather(Math.min(1, act.foam / 32));
+    if (act.foam % 3 === 0) burst(point, sudTex, 2, 0.5, 0.12);
     if (act.foam % 6 === 0) tone(900 + Math.random() * 400, 1400, 0.05, 'sine', 0.04);
     buzz(4); happyT = Math.max(happyT, 0.5);
     if (act.foam > 40) { act.phase = 'shower'; act.st = act.t; say('샤워로 헹궈요'); }
@@ -1240,9 +1314,9 @@ function updateCare(dt) {
     if (act.phase === 'shower') {
       const hp = P.root.position.clone().add(new THREE.Vector3(0, 1.4 * P.scale + 0.5, 0));
       if (Math.random() < 0.9) burst(hp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6)), dropTex, 1, 0.3, 0.08);
-      act.suds.forEach(s => { s.material.opacity = Math.max(0, 1 - (act.t - act.st) / 1.8); });
+      foamScale(Math.max(0, 1 - (act.t - act.st) / 1.8));
       if (Math.floor(act.t * 8) !== act.last) { act.last = Math.floor(act.t * 8); noise(0.12, 0.05, 2500); }
-      if (act.t - act.st > 2) { act.suds.forEach(s => P.root.remove(s)); act.suds = []; act.phase = 'shake'; act.st = act.t; say('부르르르!'); buzz([30, 30, 30, 30, 30]); }
+      if (act.t - act.st > 2) { clearFoam(); act.phase = 'shake'; act.st = act.t; say('부르르르!'); buzz([30, 30, 30, 30, 30]); }
       return 0;
     }
     if (act.phase === 'shake') {
@@ -1260,7 +1334,7 @@ function updateCare(dt) {
   }
   return 0;
 }
-export function stopCare() { if (act && (act.kind === 'bath' || act.kind === 'brush')) { act.suds?.forEach(s => pet.root.remove(s)); act = null; ai.mode = 'idle'; ai.t = 1; } }
+export function stopCare() { if (act && (act.kind === 'bath' || act.kind === 'brush')) { clearFoam(); act = null; ai.mode = 'idle'; ai.t = 1; } }
 
 // ---------- marks: poop, muddy prints, scattered toys, fur on the bed ----------
 function syncMarks() {

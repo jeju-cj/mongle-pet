@@ -1,7 +1,10 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.7';
+export const BUILD = '1.0.8';
 export const NOTES = {
+  '1.0.8': [
+    '목욕 개선 : 문지를수록 하얀 비누 거품이 털 위로 차올라 온몸을 가득 덮어요. 머리 위에는 거품 모자, 여기저기 거품 방울이 수북해요'
+  ],
   '1.0.7': [
     '가게 새 단장 : 가게를 누르면 창이 떠요. 왼쪽에서 종류를 고르고, 오른쪽에서 물건 그림과 가격을 한눈에 보고, 누르면 효과 설명이 나와요',
     '가게 : 옷·소품은 우리 아이가 입은 모습으로 보여 주고, 가구도 가게에서 바로 사서 놓아요',
