@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { texture as designTex } from './design.js';
 import { LOOK, mat, ball, mesh, lerp, SPH_LO, addFur, addOutlines } from './lib.js';
 import { aiLook } from './ailook.js';
+import { tidyShells, velvet } from './fur.js';
 
 export const BREEDS = {
   dog: [
@@ -406,8 +407,14 @@ export const WEAR = [
   { id: 'raincoat', slot: 'body', name: '노란 우비', price: 250, color: 0xffd34d },
   { id: 'sweater', slot: 'body', name: '겨울 니트', price: 400, color: 0xe0453a },
   { id: 'hanbok', slot: 'body', name: '꼬까 한복', price: 600, color: 0xff8fa0 },
-  { id: 'mytee', slot: 'body', name: '내 디자인 티', price: 0, color: 0xffffff, custom: true }
+  { id: 'mytee', slot: 'body', name: '내 디자인 티', price: 0, color: 0xffffff, custom: true },
+  // the sheep suit: a normal price, free as a New Year gift until the end of January 2027 (Korea time)
+  { id: 'sheep', slot: 'body', name: '아기 양 옷', price: 500, color: 0xfcfaf5, freeUntil: Date.parse('2027-02-01T00:00:00+09:00'), promo: '새해 선물' }
 ];
+// what an item costs right now (free while its gift lasts)
+export const wearFree = x => !!(x && x.freeUntil && Date.now() < x.freeUntil);
+export const wearPrice = x => wearFree(x) ? 0 : (x?.price || 0);
+
 // simple cloth patterns drawn once: stripes, knit ribs, the rainbow sleeve bands of a 꼬까 한복
 const clothTex = {};
 function cloth(kind, color) {
@@ -433,11 +440,80 @@ function clothMat(color, kind, opt = {}) {
   if (kind) { m.map = cloth(kind, color); if (kind === 'stripe') m.map.repeat.set(1, 1.5); m.needsUpdate = true; }
   return m;
 }
+// 양 옷: a whole-body sheep suit, soft and fuzzy like a baby's fleece onesie.
+// Lumpy wool pieces (a bumpy ball shape) covered in short curly fleece; a hood with a round hole for the face and a fluffy rim.
+// variants: a = white lamb with pink-lined floppy ears and a bow, b = cream lamb with curly horns, c = white with a cocoa face rim, ears and hooves
+let BUMPY = null;
+function bumpy() { // a ball with soft round lumps all over, like curly wool
+  if (BUMPY) return BUMPY;
+  const g = new THREE.SphereGeometry(1, 56, 40), p = g.attributes.position, v = new THREE.Vector3();
+  const seeds = Array.from({ length: 70 }, () => new THREE.Vector3().randomDirection());
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize(); let h = 0;
+    for (const sd of seeds) { const d = v.distanceTo(sd); h += Math.max(0, 1 - d / 0.38) ** 2; }
+    v.multiplyScalar(1 + Math.min(0.11, h * 0.07)); p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals(); BUMPY = g; return g;
+}
+function fleece(m, color, o = {}) { velvet(m, new THREE.Color(color).multiplyScalar(0.96).getHex()); tidyShells(m, color, { len: o.len ?? 0.04, dens: o.dens ?? 170, shells: o.shells ?? 10, droop: 0.06, soft: 0.38 }); }
+function sheepSuit(P, body, variant, on = {}) {
+  const { headR, legLen } = P.dims;
+  const pd = P.pad || 0.03, hp = pd;
+  const wool = variant === 'b' ? 0xfbf0da : 0xfcfaf5, rimC = variant === 'c' ? 0x6b5248 : wool;
+  const earOut = variant === 'c' ? 0x6b5248 : wool, earIn = variant === 'a' ? 0xffb3c4 : variant === 'b' ? 0xf3d9b8 : 0x8a6e64;
+  // body: the same pieces as the pet's body, a size bigger and lumpy, all fleece
+  for (const bp of (P.bodyParts || [])) {
+    const c = new THREE.Mesh(bumpy(), mat(wool)); c.position.copy(bp.position); c.rotation.copy(bp.rotation);
+    c.scale.set(bp.scale.x + pd, bp.scale.y + pd, bp.scale.z + pd); c.userData.part = 'body'; P.body.add(c); fleece(c, wool);
+  }
+  // legs: fleece sleeves on all four, with hooves for the cocoa lamb
+  for (const leg of P.legs) {
+    const r = 0.12 * (P.K?.legW || 1) + pd * 0.9, len = Math.max(0.04, legLen * 0.62);
+    const sl = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 18), mat(wool)); sl.position.y = -0.02 - len * 0.5; leg.add(sl); fleece(sl, wool, { shells: 7 });
+    if (variant === 'c') { const hoof = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.95, 0.05, 20), mat(0x6b5248)); hoof.position.y = -0.02 - len - r * 0.55; leg.add(hoof); }
+  }
+  // the hood: a lumpy fleece ball over the whole head with a round hole for the face
+  const hr = headR * 1.04 + hp * 1.15, OPEN = Math.cos(0.92);
+  const sg = bumpy().clone().toNonIndexed(), pa = sg.attributes.position, keep = [];
+  for (let i = 0; i < pa.count; i += 3) {
+    let x = 0, y = 0, z = 0; for (let j = 0; j < 3; j++) { x += pa.getX(i + j); y += pa.getY(i + j); z += pa.getZ(i + j); }
+    const l = Math.hypot(x, y, z) || 1; if (z / l > OPEN || y / l < -0.62) continue; // the face hole, and open under the chin
+    for (let j = 0; j < 3; j++) keep.push(pa.getX(i + j) * hr, pa.getY(i + j) * hr, pa.getZ(i + j) * hr);
+  }
+  const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3)); hg.computeVertexNormals();
+  const hood = new THREE.Mesh(hg, mat(wool)); hood.userData.part = 'head'; P.head.add(hood); fleece(hood, wool);
+  hood.material.side = THREE.DoubleSide;
+  // a thick fluffy roll around the face hole (left open under the chin)
+  const sa = Math.sin(0.92), ca = OPEN;
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(hr * sa * 1.01, headR * 0.12, 14, 44, Math.PI * 1.4), mat(rimC));
+  roll.position.z = hr * ca * 1.0; roll.rotation.z = -Math.PI * 0.2; roll.userData.part = 'head'; P.head.add(roll); fleece(roll, rimC, { len: 0.045, dens: 180 });
+  for (const s of [-1, 1]) {
+    // floppy sheep ears sticking out sideways from the hood
+    const ear = new THREE.Group(); ear.position.set(s * hr * 0.94, headR * 0.2, headR * 0.02); ear.rotation.set(0.15, s * 0.35, s * -0.7);
+    const outer = ball(earOut, headR * 0.42, headR * 0.15, headR * 0.22); outer.position.x = s * headR * 0.36; ear.add(outer); fleece(outer, earOut, { shells: 7, len: 0.03 });
+    const inner = ball(earIn, headR * 0.3, headR * 0.06, headR * 0.14, { rough: 0.9 }); inner.position.set(s * headR * 0.38, -headR * 0.01, headR * 0.13); ear.add(inner);
+    ear.traverse(o => { o.userData.part = 'head'; }); P.head.add(ear);
+    if (variant === 'b') { // curly horns
+      const horn = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.24, headR * 0.085, 10, 24, Math.PI * 1.6), mat(0xe2c79a, { gloss: true }));
+      horn.position.copy(new THREE.Vector3(s * 0.7, 0.55, 0.05).normalize().multiplyScalar(hr * 1.2)); horn.rotation.set(0.2, s * 1.35, s * 0.5); horn.userData.part = 'head'; P.head.add(horn);
+    }
+  }
+  if (variant === 'a' && !on.head) { const bow = new THREE.Group(); for (const s of [-1, 1]) { const l = ball(0xff8fb1, headR * 0.12, headR * 0.08, headR * 0.05); l.position.x = s * headR * 0.11; l.rotation.z = s * 0.3; bow.add(l); } bow.add(ball(0xe86a92, headR * 0.05)); bow.position.copy(new THREE.Vector3(0.5, 0.72, 0.42).normalize().multiplyScalar(hr * 1.16)); bow.rotation.set(0.5, 0.3, -0.5); bow.scale.setScalar(1.3); P.head.add(bow); }
+  // the pet's own ears fold under the hood; a round fleece tail
+  for (const e of P.ears || []) e.visible = false;
+  if (P.tail) { const t = new THREE.Mesh(bumpy(), mat(wool)); t.scale.set(0.13, 0.12, 0.12); t.position.set(0, 0.02, -0.04); P.tail.children.forEach(ch => { ch.visible = false; }); P.tail.add(t); fleece(t, wool, { shells: 7 }); }
+  if (P.collar) P.collar.visible = false;
+  if (P.tag && on.neck !== 'tag') P.tag.visible = false;
+}
 function dressUp(P, outfit) {
   const { headR, bodyY, bodyLen, bodyW, legLen } = P.dims;
   const pd = P.pad || 0, hp = pd / Math.max(0.3, P.head.scale?.x || 1); // the head's fluff in head units
   const W = id => WEAR.find(w => w.id === id);
   const head = outfit.head && W(outfit.head), neck = outfit.neck && W(outfit.neck), face = outfit.face && W(outfit.face), body = outfit.body && W(outfit.body);
+  // the sheep suit goes on first; a hat, bow, tag or bandana bought separately sits on top of the wool
+  const suit = !!(body && body.id.startsWith('sheep'));
+  if (suit) sheepSuit(P, body, body.id.split('_')[1] || 'a', { head: !!head, neck: neck?.id });
+  const hpi = suit ? hp + headR * 0.17 + 0.045 : hp, sp = suit ? 0.085 : 0; // how far out the hood and the body wool reach
   if (head) {
     const g = new THREE.Group(); g.position.set(0, headR * 0.86, -headR * 0.05);
     if (head.id === 'ribbon') {
@@ -452,10 +528,10 @@ function dressUp(P, outfit) {
         const tail = ball(head.color, headR * 0.08, headR * 0.22, headR * 0.05); tail.position.set(s * headR * 0.1, -headR * 0.2, headR * 0.02); tail.rotation.z = s * 0.35; g.add(tail);
       }
       const knot = ball(dark, headR * 0.12, headR * 0.13, headR * 0.12); knot.position.z = headR * 0.03; g.add(knot);
-      g.position.set(headR * 0.38, headR * 1.06 + hp, headR * 0.12); g.rotation.set(0.25, 0.1, -0.3); g.scale.setScalar(1.45);
+      g.position.set(headR * 0.38, headR * 1.06 + hpi, headR * 0.12); g.rotation.set(0.25, 0.1, -0.3); g.scale.setScalar(1.45);
     } else if (head.id === 'beanie') {
       // a knit cap pulled over the fluff: dome, thick folded brim, big pompom
-      const r = headR * 0.9 + hp;
+      const r = headR * 0.9 + hpi;
       const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.52), clothMat(head.color, 'knit')); cap.castShadow = true;
       const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.98, headR * 0.13, 12, 36), clothMat(0xfff4ec, 'knit')); rim.rotation.x = Math.PI / 2; rim.position.y = -headR * 0.02;
       const pom = ball(0xfff4ec, headR * 0.22); pom.position.y = r + headR * 0.12;
@@ -466,7 +542,7 @@ function dressUp(P, outfit) {
       const lf = ball(0x4f9e5f, headR * 0.2, headR * 0.05, headR * 0.11); lf.position.set(headR * 0.12, headR * 0.36, 0); lf.rotation.z = -0.4;
       const st = ball(0x6b4a32, headR * 0.035, headR * 0.07, headR * 0.035); st.position.y = headR * 0.34;
       for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, d = ball(0xffb347, headR * 0.03, headR * 0.03, headR * 0.01, { lo: true }); d.position.set(Math.cos(a) * headR * 0.3, headR * 0.12, Math.sin(a) * headR * 0.3); d.lookAt(d.position.clone().multiplyScalar(3)); o.add(d); }
-      g.add(o, lf, st); g.position.y = headR * 1.02 + hp * 1.2;
+      g.add(o, lf, st); g.position.y = headR * 1.02 + hp * 1.2 + (hpi - hp) * 0.8;
     }
     g.traverse(o => { o.userData.part = 'head'; });
     P.head.add(g);
@@ -485,20 +561,21 @@ function dressUp(P, outfit) {
   if (neck) {
     if (neck.id === 'scarf') {
       // a bandana: a soft roll around the neck and a big triangle hanging over the chest fluff
-      const nz = bodyLen * 0.6 + pd * 0.6;
-      const s = new THREE.Mesh(new THREE.TorusGeometry(0.27 + pd * 1.4, 0.075, 12, 36), mat(neck.color)); s.position.set(0, bodyY + 0.2, nz); s.rotation.x = Math.PI / 2 - 0.5; s.castShadow = true; P.body.add(s);
-      const tz = pd ? bodyLen * 0.98 + pd + 0.02 : nz + 0.27, ty = pd ? bodyY - 0.1 : bodyY - 0.02;
+      const nz = bodyLen * 0.6 + pd * 0.6 + sp * 0.4;
+      const s = new THREE.Mesh(new THREE.TorusGeometry(0.27 + pd * 1.4 + sp * 0.9, 0.075, 12, 36), mat(neck.color)); s.position.set(0, bodyY + 0.2 - sp * 0.6, nz); s.rotation.x = Math.PI / 2 - 0.5; s.castShadow = true; if (!suit) P.body.add(s); // over the sheep suit only the triangle shows, the wool hides the roll
+      const tz = (pd ? bodyLen * 0.98 + pd + 0.02 : nz + 0.27) + sp, ty = pd ? bodyY - 0.1 : bodyY - 0.02;
       const tri = new THREE.Mesh(new THREE.ConeGeometry(pd ? 0.3 : 0.24, pd ? 0.36 : 0.32, 3), clothMat(neck.color)); tri.rotation.set(Math.PI + 0.3, 0, 0); tri.position.set(0, ty, tz); tri.scale.z = 0.3; P.body.add(tri);
       for (let i = 0; i < 5; i++) { const d = ball(0xffffff, 0.022, 0.022, 0.01, { lo: true }); d.position.set((i - 2) * 0.07, ty + 0.08 - Math.abs(i - 2) * 0.06, tz + 0.05); d.rotation.x = 0.3; P.body.add(d); }
       if (P.tag) P.tag.visible = false;
       if (P.collar) P.collar.visible = false;
     } else if (neck.id === 'tag' && P.tag) {
       // a big shiny name tag with a ring, hanging in front of the fluff
-      P.tag.scale.setScalar(2.2); P.tag.position.z += 0.02;
+      P.tag.scale.setScalar(2.2); P.tag.position.z += 0.02 + sp * 1.15; P.tag.visible = true;
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.009, 6, 16), mat(0xd9b030, { metal: true, gloss: true })); ring.position.copy(P.tag.position); ring.position.y += 0.15; P.body.add(ring);
       const paw = ball(0xb07a10, 0.045, 0.045, 0.008, { lo: true }); paw.position.copy(P.tag.position); paw.position.z += 0.025; P.body.add(paw);
     }
   }
+  if (suit) return;
   if (body) {
     // the garment hugs the body over the fluff (each body piece again, a little bigger), with sleeves on the front legs
     const g = new THREE.Group();

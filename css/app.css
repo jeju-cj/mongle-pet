@@ -444,3 +444,4 @@ p.great{margin:4px 0 8px;padding:8px 12px;border-radius:14px;background:linear-g
 .sd-badge{display:inline-block;background:#f3e6dc;border-radius:10px;padding:2px 9px;font-size:12px;color:#7a6658;margin-bottom:6px}
 .sd-btns .pill{width:100%;padding:11px;font-size:15px}
 .sd-btns .pill:active{transform:scale(.95)}
+.sb-price s{color:#c0a898;font-weight:600;font-size:11px;margin-right:3px}.sb-price s .coin-i{opacity:.6}

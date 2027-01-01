@@ -1,7 +1,8 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.8';
+export const BUILD = '1.0.9';
 export const NOTES = {
+  '1.0.9': ['새해 선물 : 머리부터 폭 씌우는 보슬보슬 ‘아기 양 옷’이 가게 옷 칸에 들어왔어요. 원래 500코인인데 1월 31일까지 무료로 받을 수 있어요', '아기 양 옷 : 따로 산 리본·털모자·귤 모자·이름표·반다나·안경은 양 옷 위에 그대로 올라가요'],
   '1.0.8': [
     '목욕 개선 : 문지를수록 하얀 비누 거품이 털 위로 차올라 온몸을 가득 덮어요. 머리 위에는 거품 모자, 여기저기 거품 방울이 수북해요'
   ],

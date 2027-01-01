@@ -1,6 +1,6 @@
 // 몽글펫: app controller — adoption, HUD, sheets (care, day, decorate, shop, more), photo, weather, native bridge.
 import { load, save, newPet, exportBackup, importBackup, wipe, today } from './save.js';
-import { BREEDS, EYES, WEAR } from './model.js';
+import { BREEDS, EYES, WEAR, wearPrice, wearFree } from './model.js';
 import { WALLS, FLOORS, CATALOG } from './room.js';
 import { BUILD, NOTES } from './updates.js';
 import { STATS, TRAITS, ACTS, GOODS, MISSIONS, ENDINGS, TIERS, GESTURES, stageOf, STAGE_WEEKS, ageText, SEASONS, seasonOf, josa, growthOf } from './data.js';
@@ -178,7 +178,8 @@ const WEAR_NOTE = {
   tshirt: '파랑·하양 줄무늬 티를 입어요. 앞발에 소매가 있어요',
   raincoat: '반짝이는 노란 우비와 모자를 입어요',
   sweater: '눈꽃 무늬 겨울 니트와 목폴라를 입어요',
-  hanbok: '분홍 저고리에 색동 소매, 파란 고름의 꼬까 한복이에요'
+  hanbok: '분홍 저고리에 색동 소매, 파란 고름의 꼬까 한복이에요',
+  sheep: '머리부터 폭 씌우는 보슬보슬 아기 양 옷이에요. 분홍 귀와 리본, 네 발 소매까지 있고, 따로 산 모자·리본·이름표는 옷 위에 올라가요'
 };
 let shopOpen = false, shopSel = null, shopDraw = 0;
 function openShop(tab) {
@@ -193,7 +194,7 @@ function shopItems() {
   if (shopTab === 'mart') return GOODS.map(g => ({ id: g.id, kind: 'good', name: g.name, price: g.price, note: g.note, badge: G.bag[g.id] ? `가방 ${G.bag[g.id]}` : '', pic: ['prop', g.id] }));
   if (shopTab === 'gear') return CATALOG.filter(c => c.gear && !(c.cat && !cat)).map(c => { const n = inRoom(c.id) + inStore(c.id); return { id: c.id, kind: 'gear', name: c.name, price: c.price, note: c.note, badge: inRoom(c.id) ? '방에 있어요' : inStore(c.id) ? '창고에 있어요' : '', own: n > 0, pic: ['item', c.id] }; });
   if (shopTab === 'furn') return CATALOG.filter(c => !c.gear && !c.custom && !(c.id === 'tower' && !cat)).map(c => ({ id: c.id, kind: 'furn', name: c.name, price: c.price, note: FURN_NOTE[c.id] || '방을 꾸며요', badge: inStore(c.id) ? `창고 ${inStore(c.id)}` : inRoom(c.id) ? `방에 ${inRoom(c.id)}` : '', pic: ['item', c.id] }));
-  if (shopTab === 'wear') return WEAR.filter(x => !x.custom).map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; return { id: x.id, kind: 'wear', name: x.name, price: x.price, note: WEAR_NOTE[x.id] || '', badge: on ? '입는 중' : own ? '보유' : '', own, on, slot: x.slot, pic: ['wear', x.id, x.slot] }; });
+  if (shopTab === 'wear') return WEAR.filter(x => !x.custom).sort((a, b) => wearFree(b) - wearFree(a)).map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; const free = wearFree(x) && !own; return { id: x.id, kind: 'wear', name: x.name, price: wearPrice(x), orig: free ? x.price : 0, note: (WEAR_NOTE[x.id] || '') + (free ? ` · ${x.promo || '선물'}로 1월 31일까지 무료예요` : ''), badge: on ? '입는 중' : own ? '보유' : free ? `${x.promo || '선물'} 무료` : '', own, on, slot: x.slot, pic: ['wear', x.id, x.slot] }; });
   if (shopTab === 'salon') return [{ id: 'salon', kind: 'salon', name: '털 다듬기', price: 200, note: `털이 자라면 덥수룩해져요. 지금 털 길이 ${Math.round(G.pet.hidden.fur * 100)}%예요. 다듬으면 깔끔해져요`, badge: '', pic: ['prop', 'salon'] }];
   if (shopTab === 'estate') return [{ id: 'yard', kind: 'estate', name: '마당', price: 2000, note: '귤나무·풀장·꽃밭이 있는 마당이 열려요. 밖에서도 함께 놀아요', badge: G.yardOwned ? '열림' : '', own: G.yardOwned, pic: ['prop', 'yard'] }];
   if (shopTab === 'adopt') { const n = 1 + G.others.length, price = ADOPT_PRICE[n]; return [{ id: 'adopt', kind: 'adopt', name: '새 가족 입양', price: n < MAX_PETS ? price : 0, note: n < MAX_PETS ? `지금 ${n}마리, 최대 ${MAX_PETS}마리예요. 아이마다 따로 자라고, 이름표를 눌러 바꿔 가며 돌봐요` : '이미 세 아이와 함께 살고 있어요', badge: n >= MAX_PETS ? '가득' : '', own: n >= MAX_PETS, pic: ['prop', 'adopt'] }]; }
@@ -213,7 +214,7 @@ function renderShop() {
   board.innerHTML = items.map(it => {
     const pic = it.pic[0] === 'wear' ? '' : shopPic(it.pic);
     const poor = !it.own && it.price > G.coins;
-    return `<button class="sb-it ${it.on ? 'on' : ''} ${poor ? 'poor' : ''}" data-si="${it.id}"><div class="sb-pic" data-pic="${it.pic.join(':')}">${pic ? `<img src="${pic}" alt="">` : '<i class="sb-load"></i>'}${it.badge ? `<em>${esc(it.badge)}</em>` : ''}</div><b>${esc(it.name)}</b><span class="sb-price">${it.own && it.kind !== 'furn' && it.kind !== 'good' ? '✓' : it.price ? `<i class="coin-i"></i>${won(it.price)}` : '무료'}</span></button>`;
+    return `<button class="sb-it ${it.on ? 'on' : ''} ${poor ? 'poor' : ''}" data-si="${it.id}"><div class="sb-pic" data-pic="${it.pic.join(':')}">${pic ? `<img src="${pic}" alt="">` : '<i class="sb-load"></i>'}${it.badge ? `<em>${esc(it.badge)}</em>` : ''}</div><b>${esc(it.name)}</b><span class="sb-price">${it.own && it.kind !== 'furn' && it.kind !== 'good' ? '✓' : it.price ? `<i class="coin-i"></i>${won(it.price)}` : it.orig ? `<s><i class="coin-i"></i>${won(it.orig)}</s> 무료` : '무료'}</span></button>`;
   }).join('');
   $('shop-tabs').querySelectorAll('[data-st]').forEach(b => b.onclick = () => { W.buzz(6); shopTab = b.dataset.st; shopSel = null; board.scrollTop = 0; renderShop(); });
   board.querySelectorAll('[data-si]').forEach(b => b.onclick = () => { W.buzz(8); shopSel = b.dataset.si; renderShopDetail(); });
@@ -240,7 +241,7 @@ function renderShopDetail() {
   if (it.kind === 'good') btn = `<button class="pill" data-sd="buy">사기 · ${won(it.price)}코인</button>`;
   if (it.kind === 'gear') btn = it.own ? `<button class="pill ghost" disabled>${esc(it.badge)}</button>` : `<button class="pill" data-sd="buy">사서 방에 놓기 · ${won(it.price)}코인</button>`;
   if (it.kind === 'furn') btn = `<button class="pill" data-sd="buy">${it.badge.startsWith('창고') ? '창고에서 꺼내 놓기' : `사서 놓기 · ${it.price ? won(it.price) + '코인' : '무료'}`}</button>`;
-  if (it.kind === 'wear') btn = it.own ? `<button class="pill" data-sd="wear">${it.on ? '벗기기' : '입히기'}</button>` : `<button class="pill" data-sd="buy">사서 입히기 · ${won(it.price)}코인</button>`;
+  if (it.kind === 'wear') btn = it.own ? `<button class="pill" data-sd="wear">${it.on ? '벗기기' : '입히기'}</button>` : `<button class="pill" data-sd="buy">${it.price ? `사서 입히기 · ${won(it.price)}코인` : '무료로 받아서 입히기'}</button>`;
   if (it.kind === 'salon') btn = `<button class="pill" data-sd="buy">다듬기 · 200코인</button>`;
   if (it.kind === 'estate') btn = it.own ? `<button class="pill" data-sd="go">마당으로 가기</button>` : `<button class="pill" data-sd="buy">마당 열기 · 2,000코인</button>`;
   if (it.kind === 'adopt') btn = it.own ? '' : `<button class="pill" data-sd="buy">입양하기 · ${won(it.price)}코인</button>`;
@@ -260,7 +261,7 @@ function shopAct(it, act, el) {
   if (it.kind === 'furn') { const r = W.addItem(it.id); if (r.need) { noMoney(r.need, el); return; } firstReward('deco'); W.buzz(12); hud(); persist(true); closeShop(); showTip('🪑', `${it.name}${josa(it.name, '을', '를').slice(-1)} 놓았어요. 꾹 누르면 옮기거나 돌릴 수 있어요`, null, '', 5000); return; }
   if (it.kind === 'wear') {
     const x = WEAR.find(w => w.id === it.id), w = G.wardrobe;
-    if (act === 'buy') { if (!pay(x.price)) return; w.owned.push(x.id); w.wearing[x.slot] = x.id; }
+    if (act === 'buy') { const c = wearPrice(x); if (c && !pay(c)) return; if (!w.owned.includes(x.id)) w.owned.push(x.id); w.wearing[x.slot] = x.id; }
     else if (w.wearing[x.slot] === x.id) delete w.wearing[x.slot]; else w.wearing[x.slot] = x.id;
     W.rebuildPet(); W.say(w.wearing[x.slot] ? '어때, 잘 어울려?' : '시원하다!'); W.buzz(10); persist(); refreshSprites();
   }
@@ -654,7 +655,7 @@ function shopHtml() {
   if (shopTab === 'mart') inner = `<div class="grid3">${GOODS.map(g => `<button class="tile ${G.coins < g.price ? 'off' : ''}" data-buy="${g.id}">${g.name}<small>${esc(g.note)}</small><small>${won(g.price)}코인 · 보유 ${G.bag[g.id] || 0}</small></button>`).join('')}</div>`;
   if (shopTab === 'wear') {
     const w = G.wardrobe;
-    inner = `<p class="label">산 옷은 다시 누르면 입히고 벗겨요.</p><div class="grid3">${WEAR.filter(x => !x.custom).map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; return `<button class="tile ${on ? 'on' : ''} ${!own && G.coins < x.price ? 'off' : ''}" data-wear="${x.id}">${x.name}<small>${own ? (on ? '입는 중' : '보유') : won(x.price) + '코인'}</small></button>`; }).join('')}</div>`;
+    inner = `<p class="label">산 옷은 다시 누르면 입히고 벗겨요.</p><div class="grid3">${WEAR.filter(x => !x.custom).map(x => { const own = w.owned.includes(x.id), on = w.wearing[x.slot] === x.id; return `<button class="tile ${on ? 'on' : ''} ${!own && G.coins < wearPrice(x) ? 'off' : ''}" data-wear="${x.id}">${x.name}<small>${own ? (on ? '입는 중' : '보유') : wearPrice(x) ? won(wearPrice(x)) + '코인' : '무료'}</small></button>`; }).join('')}</div>`;
   }
   if (shopTab === 'gear') {
     const cat = G.pet.sp === 'cat', placed = t => G.room.items.filter(i => i.type === t).length + G.room.store.filter(x => x === t).length;
@@ -840,7 +841,7 @@ function bindSheet(body) {
   });
   body.querySelectorAll('[data-wear]').forEach(b => b.onclick = () => {
     const x = WEAR.find(w => w.id === b.dataset.wear), w = G.wardrobe;
-    if (!w.owned.includes(x.id)) { if (G.coins < x.price) return noMoney(x.price - G.coins, b); G.coins -= x.price; w.owned.push(x.id); coinFx(-x.price); }
+    if (!w.owned.includes(x.id)) { const c = wearPrice(x); if (G.coins < c) return noMoney(c - G.coins, b); if (c) { G.coins -= c; coinFx(-c); } w.owned.push(x.id); }
     if (w.wearing[x.slot] === x.id) delete w.wearing[x.slot]; else w.wearing[x.slot] = x.id;
     W.rebuildPet(); W.say(w.wearing[x.slot] ? '어때, 잘 어울려?' : '시원하다!'); persist(); renderSheet(); refreshSprites();
   });
