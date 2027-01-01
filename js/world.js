@@ -853,7 +853,7 @@ function digTreasure(m) {
   else if (r < 0.2) f = { kind: 'bag', id: 'snack', n: 2 };
   else if (r < 0.3) f = { kind: 'bag', id: 'shampoo', n: 2 };
   else if (r < 0.38) f = { kind: 'bag', id: 'toyball', n: 1 };
-  else f = { kind: 'coin', n: 30 + Math.floor(Math.random() * 5) * 10 };
+  else f = { kind: 'coin', n: 15 + Math.floor(Math.random() * 5) * 5 };
   yard.finds.push(f); yard.score++;
   const pos = m.position.clone().add(new THREE.Vector3(0, 0.3, 0));
   yfx.win(); buzz([20, 40, 20, 40, 30]);

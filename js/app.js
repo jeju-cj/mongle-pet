@@ -408,10 +408,10 @@ W.hooks.onYard = (ev, r) => {
   const n = yardCount(), full = (n[r.kind] || 0) < YARD_FULL, k = full ? 1 : 0.2;
   if (!r.quit || r.score) n[r.kind] = (n[r.kind] || 0) + 1;
   let coins = 0; const got = [], fx = {};
-  if (r.kind === 'orange') { coins = Math.min(320, r.score * 9); Object.assign(fx, { bored: 30, agi: 2, str: 1, curious: 1, stress: -6 }); }
-  if (r.kind === 'pool') { coins = Math.min(280, r.score * 35 + r.bonus * 4); Object.assign(fx, { bored: 30, clean: 35, str: 2, brave: 2, stress: -10 }); }
-  if (r.kind === 'dig') { coins = 20; for (const f of r.finds) { if (f.kind === 'coin') coins += f.n; else if (full && f.kind === 'bag') { G.bag[f.id] = (G.bag[f.id] || 0) + f.n; got.push(`${GOODS.find(g => g.id === f.id).name} ${f.n}`); } else if (full && f.kind === 'store') { addGift('마당 보물', `땅속 보물 · ${CATALOG.find(c => c.id === f.id).name}`, [['store', f.id, 1]], true); got.push(`선물 상자(${CATALOG.find(c => c.id === f.id).name}) → 선물함`); } } Object.assign(fx, { bored: 25, curious: 3, smart: 1, stress: -6 }); }
-  if (r.kind === 'disc') { coins = Math.min(300, r.score * 28 + r.perfect * 30); Object.assign(fx, { bored: 35, agi: 3, str: 2, stress: -8 }); }
+  if (r.kind === 'orange') { coins = Math.min(150, r.score * 4); Object.assign(fx, { bored: 30, agi: 2, str: 1, curious: 1, stress: -6 }); }
+  if (r.kind === 'pool') { coins = Math.min(140, r.score * 14 + r.bonus * 2); Object.assign(fx, { bored: 30, clean: 35, str: 2, brave: 2, stress: -10 }); }
+  if (r.kind === 'dig') { coins = 10; for (const f of r.finds) { if (f.kind === 'coin') coins += f.n; else if (full && f.kind === 'bag') { G.bag[f.id] = (G.bag[f.id] || 0) + f.n; got.push(`${GOODS.find(g => g.id === f.id).name} ${f.n}`); } else if (full && f.kind === 'store') { addGift('마당 보물', `땅속 보물 · ${CATALOG.find(c => c.id === f.id).name}`, [['store', f.id, 1]], true); got.push(`선물 상자(${CATALOG.find(c => c.id === f.id).name}) → 선물함`); } } Object.assign(fx, { bored: 25, curious: 3, smart: 1, stress: -6 }); }
+  if (r.kind === 'disc') { coins = Math.min(140, r.score * 14 + r.perfect * 12); Object.assign(fx, { bored: 35, agi: 3, str: 2, stress: -8 }); }
   if (!r.score && r.quit) return yardBar();
   coins = Math.round(coins * k / 5) * 5;
   const gfx = {}; for (const [a, v] of Object.entries(fx)) gfx[a] = ['bored', 'clean', 'stress'].includes(a) ? v : Math.round(v * k * 10) / 10;
