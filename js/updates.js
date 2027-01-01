@@ -1,7 +1,8 @@
 // What's new: shown once per version when the app opens. Keep each line short: "kind : what".
 // When you change the game, bump BUILD here, in version.json and in sw.js, and add the new notes on top.
-export const BUILD = '1.0.9';
+export const BUILD = '1.0.10';
 export const NOTES = {
+  '1.0.10': ['오류수정 : 아기 양 옷 뒷모습에서 엉덩이 털이 비치고 등에 계단 무늬가 보이던 문제 - 이제 엉덩이까지 폭신한 양털로 매끈하게 덮여요', '펫스타그램 : 협찬 글을 올리면 협찬 물건이 진짜로 와요. 사료·간식·샴푸는 가방에, 방석·가구는 창고에, 옷은 옷장에 들어가요. 전에 받은 협찬 선물도 한 번에 보내 드려요', '창고 : 맨 위에 가방이 보여요. 좋은 사료가 몇 끼 남았는지, 간식·샴푸가 몇 개인지 한눈에 봐요'],
   '1.0.9': ['새해 선물 : 머리부터 폭 씌우는 보슬보슬 ‘아기 양 옷’이 가게 옷 칸에 들어왔어요. 원래 500코인인데 1월 31일까지 무료로 받을 수 있어요', '아기 양 옷 : 따로 산 리본·털모자·귤 모자·이름표·반다나·안경은 양 옷 위에 그대로 올라가요'],
   '1.0.8': [
     '목욕 개선 : 문지를수록 하얀 비누 거품이 털 위로 차올라 온몸을 가득 덮어요. 머리 위에는 거품 모자, 여기저기 거품 방울이 수북해요'

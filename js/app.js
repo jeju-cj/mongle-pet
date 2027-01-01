@@ -127,11 +127,13 @@ function renderInv() {
   const ids = Object.keys(counts).filter(t => CATALOG.some(c => c.id === t));
   const pics = W.itemThumbs(ids), place = W.getPlace();
   const b = $('inv-body');
-  b.innerHTML = ids.length ? `<p class="inv-note">꺼내면 ${place === 'yard' ? '마당' : '방'}에 바로 놓여요. 팔면 산 값의 40%를 돌려받아요.</p><div class="inv-grid">${ids.map(t => {
+  const bagIds = GOODS.filter(g => G.bag[g.id] > 0), bagPics = W.propThumbs(bagIds.map(g => g.id));
+  const bagHtml = bagIds.length ? `<p class="inv-note">가방 · 돌보기에서 써요</p><div class="inv-bag">${bagIds.map(g => `<div class="inv-bg">${bagPics[g.id] ? `<img src="${bagPics[g.id]}" alt="">` : ''}<b>${esc(g.name)}</b><em>${G.bag[g.id]}${g.id === 'premium' ? '끼' : g.id === 'shampoo' ? '번' : '개'}</em></div>`).join('')}</div>` : '';
+  b.innerHTML = bagHtml + (ids.length ? `<p class="inv-note">꺼내면 ${place === 'yard' ? '마당' : '방'}에 바로 놓여요. 팔면 산 값의 40%를 돌려받아요.</p><div class="inv-grid">${ids.map(t => {
     const c = CATALOG.find(x => x.id === t), sp = sellPrice(c), gearOut = c.gear && place !== 'room';
     return `<div class="inv-it"><div class="inv-pic">${pics[t] ? `<img src="${pics[t]}" alt="">` : ''}${counts[t] > 1 ? `<em>×${counts[t]}</em>` : ''}</div><b>${esc(c.name)}</b>
       <div class="inv-btns"><button class="pill" data-inv-out="${t}" ${gearOut ? 'disabled' : ''}>${gearOut ? '방에서만' : '꺼내기'}</button>${sp ? `<button class="pill ghost ${invSure === t ? 'sure' : ''}" data-inv-sell="${t}">${invSure === t ? `정말 팔까요? +${won(sp)}` : `팔기 +${won(sp)}`}</button>` : '<span class="inv-free">무료 물건</span>'}</div></div>`;
-  }).join('')}</div>` : `<div class="inv-empty"><div class="inv-box">📦</div><p>창고가 비어 있어요</p><small>방에서 가구를 꾹 누르고 [창고]를 누르면 여기로 와요</small></div>`;
+  }).join('')}</div>` : `<div class="inv-empty"><div class="inv-box">📦</div><p>창고가 비어 있어요</p><small>방에서 가구를 꾹 누르고 [창고]를 누르면 여기로 와요</small></div>`);
   b.querySelectorAll('[data-inv-out]').forEach(x => x.onclick = () => {
     const t = x.dataset.invOut, c = CATALOG.find(k => k.id === t);
     if (c.gear && G.room.items.some(i => i.type === t)) { showTip('🐾', `${c.name}${josa(c.name, '은', '는').slice(-1)} 이미 방에 있어요`, null, '', 3500); return; }
@@ -719,7 +721,7 @@ function snsHtml() {
   return `<div class="row"><b>@${esc(sn.handle)}</b><span class="label" style="margin:0">${SNS.TIERS[t].name} · 팔로워 ${won(sn.followers)}${nx ? ` (다음 ${nx.name}: ${won(nx.at)})` : ''}</span></div>
     <p class="label">오늘의 유행 태그 #${SNS.trendToday()} · 오늘 올릴 수 있는 글 ${SNS.postsLeft(G)}개 · 지금까지 번 코인 ${won(sn.earned)}</p>
     ${SNS.postsLeft(G) > 0 ? `<button class="pill mint" id="sns-post" style="width:100%">새 게시물 올리기 <small>(오늘 ${SNS.postsLeft(G)}개 남음)</small></button>` : `<button class="pill done-today" id="sns-post" style="width:100%">오늘은 다 올렸어요 · 내일 다시 올려요</button>`}
-    ${offers.length ? `<p class="label">협찬 제안</p>${offers.map(o => `<button class="act" data-offer="${o.id}"><b>${esc(o.brand)}</b><span>${esc(o.item)}을(를) 보내 줬어요. #${o.tag} 사진을 올려 주세요</span><em>+${won(o.reward)}</em></button>`).join('')}` : (t < 1 ? '<p class="label">팔로워 100명이 넘으면 협찬 제안이 들어와요.</p>' : '')}
+    ${offers.length ? `<p class="label">협찬 제안</p>${offers.map(o => `<button class="act" data-offer="${o.id}"><b>${esc(o.brand)}</b><span>#${o.tag} 사진을 올리면 ${esc(o.item)}${/[0-9]개$|끼$/.test(o.item) ? '를' : josa(o.item, '을', '를').slice(-1)} 보내 줘요</span><em>+${won(o.reward)}</em></button>`).join('')}` : (t < 1 ? '<p class="label">팔로워 100명이 넘으면 협찬 제안이 들어와요.</p>' : '')}
     ${sn.posts.length ? `<p class="label">내 게시물</p><div class="album">${sn.posts.map(p => `<figure class="snsp"><img src="${p.url}" alt=""><figcaption>♥ ${won(p.likes)} · #${esc(p.tag)}${p.sponsor ? ' · 협찬' : ''}<br><small>${esc(p.comments[0] || '')}</small></figcaption></figure>`).join('')}</div>` : '<p class="label">아직 올린 글이 없어요.</p>'}`;
 }
 async function snsPostFlow(offerId, url) {
@@ -743,9 +745,33 @@ async function snsPostFlow(offerId, url) {
   const r = SNS.post(G, url.length > 60000 ? await thumb(url) : url, tag, offer?.id);
   if (!r) return;
   if (r.reward) { G.coins += r.reward; coinFx(r.reward); }
+  const gift = r.offer ? sponsorGift(r.pst) : '';
   persist(true);
-  showTip('📱', r.reward ? `협찬 글을 올렸어요! +${won(r.reward)}코인. 좋아요는 몇 시간 동안 늘어나요` : '올렸어요! 좋아요와 팔로워는 몇 시간 동안 천천히 늘어나요', null, '', 6000);
+  showTip(gift ? '📦' : '📱', r.reward ? `협찬 글을 올렸어요! +${won(r.reward)}코인${gift ? `. ${gift}` : ''}` : '올렸어요! 좋아요와 팔로워는 몇 시간 동안 천천히 늘어나요', gift ? () => openInv() : null, gift ? '창고 보기' : '', 8000);
   refreshSns();
+}
+// what a sponsor actually sends: food and goods go in the bag (shown at the top of 창고), furniture goes in 창고, clothes in the closet
+function sponsorGift(pst) {
+  if (!pst || !pst.sponsor || pst.gift) return '';
+  const bag = (id, n) => { G.bag[id] = (G.bag[id] || 0) + n; };
+  const w = G.wardrobe, st = G.room.store; let msg = '';
+  switch (pst.sponsor) {
+    case '귤밭사료': bag('premium', 14); msg = '귤밭사료가 좋은 사료 14끼를 보내 줘서 가방에 넣었어요'; break;
+    case '몽글간식': bag('snack', 6); msg = '몽글간식이 수제 간식 6개를 보내 줘서 가방에 넣었어요'; break;
+    case '한라산 캠핑': bag('toyball', 1); bag('shampoo', 5); msg = '한라산 캠핑이 새 공과 샴푸를 보내 줘서 가방에 넣었어요'; break;
+    case '포근침구': st.push('bed'); msg = '포근침구가 폭신 방석을 보내 줘서 창고에 넣었어요'; break;
+    case '돌하르방 가구': { const f = ['table', 'shelf', 'plant'][Math.floor(Math.random() * 3)], c = CATALOG.find(x => x.id === f); st.push(f); msg = `돌하르방 가구가 ${c.name}${josa(c.name, '을', '를').slice(-1)} 보내 줘서 창고에 넣었어요`; break; }
+    case '협재펫웨어': { const pick = WEAR.filter(x => !x.custom && !x.freeUntil && !w.owned.includes(x.id)); if (pick.length) { const x = pick[Math.floor(Math.random() * pick.length)]; w.owned.push(x.id); msg = `협재펫웨어가 ${x.name}${josa(x.name, '을', '를').slice(-1)} 보내 줘서 옷장에 넣었어요`; } else { bag('snack', 6); msg = '협재펫웨어가 간식 6개를 보내 줘서 가방에 넣었어요'; } break; }
+  }
+  pst.gift = true; return msg;
+}
+// sponsor posts made before gifts existed: send those gifts now, once
+function catchUpSponsorGifts() {
+  const posts = (G.sns?.posts || []).filter(p => p.sponsor && !p.gift);
+  if (!posts.length) return;
+  const msgs = posts.reverse().map(sponsorGift).filter(Boolean);
+  persist(true);
+  if (msgs.length) setTimeout(() => showTip('📦', msgs.length === 1 ? `늦었지만 ${msgs[0]}` : `늦었지만 협찬 선물 ${msgs.length}개가 왔어요. ${msgs[0]} 외 ${msgs.length - 1}개`, () => openInv(), '창고 보기', 9000), 4000);
 }
 function snsTick() {
   if (!G.sns?.on) return;
@@ -1376,7 +1402,7 @@ function startGame(fresh) {
   if (t.poops) W.addPoops(t.poops);
   hud(); wxText(); fetchWeather(); refreshSprites();
   setInterval(fetchWeather, 30 * 60 * 1000);
-  snsTick(); tickOthers();
+  catchUpSponsorGifts(); snsTick(); tickOthers();
   setInterval(() => { snsTick(); tickOthers(); hudStar(); }, 60 * 1000);
   setInterval(() => { const r = sim.tick(G); if (r.poops) W.addPoops(r.poops); const nd2 = sim.newDay(G); if (nd2) { if ($('modal').hidden) attendCard(nd2); else { coinFx(nd2.gift); toast(`출석 ${nd2.streak}일째 +${won(nd2.gift)}`); } } hud(); wxText(); persist(); }, 60 * 1000);
   setInterval(() => { p.lastSeen = Date.now(); persist(); }, 20 * 1000);

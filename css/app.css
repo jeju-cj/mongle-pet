@@ -445,3 +445,8 @@ p.great{margin:4px 0 8px;padding:8px 12px;border-radius:14px;background:linear-g
 .sd-btns .pill{width:100%;padding:11px;font-size:15px}
 .sd-btns .pill:active{transform:scale(.95)}
 .sb-price s{color:#c0a898;font-weight:600;font-size:11px;margin-right:3px}.sb-price s .coin-i{opacity:.6}
+.inv-bag{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:4px}
+.inv-bg{flex:0 0 auto;width:76px;background:#fff;border-radius:14px;padding:6px 4px 7px;display:flex;flex-direction:column;align-items:center;gap:2px;box-shadow:0 3px 10px #a0704018}
+.inv-bg img{width:54px;height:54px;object-fit:contain}
+.inv-bg b{font-size:11.5px;line-height:1.2;text-align:center}
+.inv-bg em{font-style:normal;font-size:11px;font-weight:800;color:#c06a2a}

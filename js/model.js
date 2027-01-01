@@ -84,7 +84,7 @@ export function buildPet(sp, breedId, stageId, opts = {}) {
   const torso = ball(breed.main, bodyW, 0.44, bodyLen);
   torso.position.set(0, bodyY, 0); body.add(torso); P.bodyParts.push(torso); P.fur.push([torso, breed.main, furLen, 44]);
   const hips = ball(breed.main, bodyW * 0.92, 0.4, bodyLen * 0.55);
-  hips.position.set(0, bodyY - 0.03, -bodyLen * 0.42); body.add(hips); if (K.plump > 1) P.fur.push([hips, breed.main, furLen, 44]);
+  hips.position.set(0, bodyY - 0.03, -bodyLen * 0.42); body.add(hips); P.hips = hips; if (K.plump > 1) P.fur.push([hips, breed.main, furLen, 44]);
   if (K.plump > 1) { // a soft round belly and chubby haunches, like a puppy
     const belly = ball(breed.sub, bodyW * 0.8, 0.3, bodyLen * 0.7); belly.position.set(0, bodyY - 0.16, 0.02); body.add(belly); P.bodyParts.push(belly); P.fur.push([belly, breed.sub, furLen, 44]);
     for (const sx of [-1, 1]) { const hm = ball(breed.main, 0.2, 0.24, 0.26); hm.position.set(sx * bodyW * 0.62, bodyY - 0.1, -bodyLen * 0.5); body.add(hm); P.fur.push([hm, breed.main, furLen, 40]); }
@@ -462,25 +462,26 @@ function sheepSuit(P, body, variant, on = {}) {
   const wool = variant === 'b' ? 0xfbf0da : 0xfcfaf5, rimC = variant === 'c' ? 0x6b5248 : wool;
   const earOut = variant === 'c' ? 0x6b5248 : wool, earIn = variant === 'a' ? 0xffb3c4 : variant === 'b' ? 0xf3d9b8 : 0x8a6e64;
   // body: the same pieces as the pet's body, a size bigger and lumpy, all fleece
-  for (const bp of (P.bodyParts || [])) {
+  for (const bp of [...(P.bodyParts || []), ...(P.hips ? [P.hips] : [])]) {
     const c = new THREE.Mesh(bumpy(), mat(wool)); c.position.copy(bp.position); c.rotation.copy(bp.rotation);
-    c.scale.set(bp.scale.x + pd, bp.scale.y + pd, bp.scale.z + pd); c.userData.part = 'body'; P.body.add(c); fleece(c, wool);
+    const e = pd + (bp === P.hips ? 0.035 : 0); c.scale.set(bp.scale.x + e, bp.scale.y + e, bp.scale.z + e); c.userData.part = 'body'; P.body.add(c); fleece(c, wool);
   }
   // legs: fleece sleeves on all four, with hooves for the cocoa lamb
   for (const leg of P.legs) {
-    const r = 0.12 * (P.K?.legW || 1) + pd * 0.9, len = Math.max(0.04, legLen * 0.62);
-    const sl = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 18), mat(wool)); sl.position.y = -0.02 - len * 0.5; leg.add(sl); fleece(sl, wool, { shells: 7 });
+    const r = 0.12 * (P.K?.legW || 1) + pd * 0.9, len = Math.max(0.04, legLen * 0.62 + 0.08);
+    const sl = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 18), mat(wool)); sl.position.y = 0.06 - len * 0.5; // reaches up into the body wool so no thigh shows leg.add(sl); fleece(sl, wool, { shells: 7 });
     if (variant === 'c') { const hoof = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.95, 0.05, 20), mat(0x6b5248)); hoof.position.y = -0.02 - len - r * 0.55; leg.add(hoof); }
   }
   // the hood: a lumpy fleece ball over the whole head with a round hole for the face
   const hr = headR * 1.04 + hp * 1.15, OPEN = Math.cos(0.92);
-  const sg = bumpy().clone().toNonIndexed(), pa = sg.attributes.position, keep = [];
-  for (let i = 0; i < pa.count; i += 3) {
-    let x = 0, y = 0, z = 0; for (let j = 0; j < 3; j++) { x += pa.getX(i + j); y += pa.getY(i + j); z += pa.getZ(i + j); }
-    const l = Math.hypot(x, y, z) || 1; if (z / l > OPEN || y / l < -0.62) continue; // the face hole, and open under the chin
-    for (let j = 0; j < 3; j++) keep.push(pa.getX(i + j) * hr, pa.getY(i + j) * hr, pa.getZ(i + j) * hr);
+  // keep the ball's shared vertices (smooth shading, no flat facets) and only drop the triangles in the face hole
+  const hg = bumpy().clone(), pa = hg.attributes.position, idx = hg.index.array, keep = [];
+  for (let i = 0; i < idx.length; i += 3) {
+    let x = 0, y = 0, z = 0; for (let j = 0; j < 3; j++) { const k = idx[i + j]; x += pa.getX(k); y += pa.getY(k); z += pa.getZ(k); }
+    const l = Math.hypot(x, y, z) || 1; if (z / l > OPEN) continue; // the face hole (its edge hides under the fluffy roll); closed all round the back
+    keep.push(idx[i], idx[i + 1], idx[i + 2]);
   }
-  const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3)); hg.computeVertexNormals();
+  hg.setIndex(keep); hg.scale(hr, hr, hr); hg.computeVertexNormals();
   const hood = new THREE.Mesh(hg, mat(wool)); hood.userData.part = 'head'; P.head.add(hood); fleece(hood, wool);
   hood.material.side = THREE.DoubleSide;
   // a thick fluffy roll around the face hole (left open under the chin)

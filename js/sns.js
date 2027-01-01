@@ -8,8 +8,8 @@ export const TIERS = [
 ];
 export const TAGS = ['일상', '먹방', '패션', '산책', '꿀잠', '집꾸미기', '재주'];
 const BRANDS = [
-  ['귤밭사료', '새 사료', '먹방'], ['몽글간식', '수제 간식', '먹방'], ['협재펫웨어', '새 옷', '패션'],
-  ['한라산 캠핑', '산책 가방', '산책'], ['포근침구', '포근 방석', '꿀잠'], ['돌하르방 가구', '원목 가구', '집꾸미기']
+  ['귤밭사료', '좋은 사료 14끼', '먹방'], ['몽글간식', '수제 간식 6개', '먹방'], ['협재펫웨어', '새 옷', '패션'],
+  ['한라산 캠핑', '새 공과 샴푸', '산책'], ['포근침구', '폭신 방석', '꿀잠'], ['돌하르방 가구', '원목 가구', '집꾸미기']
 ];
 const COMMENTS = ['너무 귀여워요', '오늘도 힐링', '심장 아파요 귀여워서', '이름이 뭐예요?', '우리 애랑 친구해요', '팬이에요', '표정 장인', '사랑스러워', '매일 보러 와요', '저 털 만지고 싶다'];
 export const POSTS_PER_DAY = 3;
@@ -49,7 +49,7 @@ export function post(S, url, tag, offerId) {
   s.day.posts++;
   let reward = 0;
   if (offer) { offer.done = true; reward = offer.reward; }
-  return { pst, reward };
+  return { pst, reward, offer };
 }
 // likes and followers grow with real time; coins come from likes (with a daily limit) and sponsor deals
 export function update(S, now = Date.now()) {
