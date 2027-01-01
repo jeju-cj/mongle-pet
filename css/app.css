@@ -450,3 +450,23 @@ p.great{margin:4px 0 8px;padding:8px 12px;border-radius:14px;background:linear-g
 .inv-bg img{width:54px;height:54px;object-fit:contain}
 .inv-bg b{font-size:11.5px;line-height:1.2;text-align:center}
 .inv-bg em{font-style:normal;font-size:11px;font-weight:800;color:#c06a2a}
+.giftchip{position:absolute;right:10px;border:2px solid #fff;background:linear-gradient(#ffe0ea,#ffc2d4);color:#8a2a4a;border-radius:14px;padding:6px 12px;font-size:15px;font-weight:800;box-shadow:0 3px 0 #f2a0b8,0 4px 12px #0002;z-index:4;animation:nudge 1.4s ease-in-out infinite}
+.giftchip:active{transform:scale(.92)}
+.inv-tabs{display:flex;gap:6px;padding:0 14px 8px}
+.inv-tabs button{flex:1;border:0;border-radius:14px;padding:9px 6px;font-size:14px;font-weight:800;background:#f4e8dc;color:#8a7a6e;position:relative;transition:transform .12s}
+.inv-tabs button:active{transform:scale(.94)}
+.inv-tabs button.on{background:#ff8a6a;color:#fff;box-shadow:0 3px 0 #e06a4a}
+.inv-tabs em{position:absolute;top:-6px;right:8px;background:#ff3b5c;color:#fff;font-style:normal;font-size:11px;border-radius:10px;padding:1px 7px;border:2px solid #fff}
+.gift-list{display:flex;flex-direction:column;gap:10px}
+.gift-it{display:flex;align-items:center;gap:10px;border:0;background:#fff;border-radius:18px;padding:8px 10px;box-shadow:0 3px 10px #a0704018;text-align:left;animation:gpop .35s both;transition:transform .15s}
+.gift-it:active{transform:scale(.96)}
+.gift-it.opening{animation:giftpop .26s ease-in both}
+@keyframes giftpop{50%{transform:scale(1.08) rotate(-3deg)}100%{transform:scale(.6);opacity:0}}
+.gift-pic{position:relative;flex:0 0 64px;height:64px;border-radius:14px;background:radial-gradient(circle at 50% 40%,#fff2f6,#ffd9e4);display:grid;place-items:center;font-size:30px;overflow:hidden}
+.gift-pic img{width:90%;height:90%;object-fit:contain}
+.gift-bow{position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#ff5d85;box-shadow:inset 0 -3px 0 #e0406a}
+.gift-tx{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.gift-tx small{font-size:11.5px;color:#c06a8a;font-weight:800}
+.gift-tx b{font-size:14px;color:#4a3a32}
+.gift-tx span{font-size:12px;color:#8a7a6e}
+.gift-it .pill{flex:0 0 auto;padding:8px 14px;font-size:13.5px;background:#ff8a6a;color:#fff;border:0}

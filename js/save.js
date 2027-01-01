@@ -59,6 +59,8 @@ function migrate(s) {
   for (const k of Object.keys(f.day)) if (s.day[k] === undefined) s.day[k] = f.day[k];
   for (const k of Object.keys(f.marks)) if (s.marks[k] === undefined) s.marks[k] = f.marks[k];
   if (!s.room.yardItems) s.room.yardItems = [];
+  if (!s.gifts) s.gifts = []; // 선물함: presents waiting to be opened (sponsors, event items)
+  if (!s.giftsSent) s.giftsSent = [];
   return s;
 }
 let timer = 0;
