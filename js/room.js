@@ -438,7 +438,7 @@ export function buildYard(theme) {
   // stepping stones
   for (let i = 0; i < 5; i++) { const s = mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.04, 16), 0xd8d2c8, { recv: true }); s.position.set(-1.2 + i * 0.25, 0.02, -2.4 + i * 0.55); noOutline(s); g.add(s); }
   if (LOOK.id === 'C') addOutlines(g, 1.03);
-  g.userData.yard = true;
+  g.userData.yard = true; g.userData.tree = tree; g.userData.pool = pool;
   g.userData.obstacles = [{ x: 2.2, z: -1.9, r: 0.55 }, { x: 1.6, z: 1.6, r: 0.75 }];
   return g;
 }

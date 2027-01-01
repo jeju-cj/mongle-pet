@@ -470,3 +470,30 @@ p.great{margin:4px 0 8px;padding:8px 12px;border-radius:14px;background:linear-g
 .gift-tx b{font-size:14px;color:#4a3a32}
 .gift-tx span{font-size:12px;color:#8a7a6e}
 .gift-it .pill{flex:0 0 auto;padding:8px 14px;font-size:13.5px;background:#ff8a6a;color:#fff;border:0}
+/* 마당 놀이 */
+.yardbar{position:absolute;left:10px;bottom:14px;display:flex;gap:7px;z-index:4}
+.yardbar button{position:relative;width:62px;height:62px;border:3px solid #fff;border-radius:20px;background:linear-gradient(#fffaf0,#ffe9c8);box-shadow:0 4px 0 #e4bf86,0 6px 14px #0002;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;transition:transform .1s;animation:gpop .35s both}
+.yardbar button:nth-child(2){animation-delay:.05s}.yardbar button:nth-child(3){animation-delay:.1s}.yardbar button:nth-child(4){animation-delay:.15s}
+.yardbar button:active{transform:translateY(3px) scale(.95);box-shadow:0 1px 0 #e4bf86}
+.yardbar i{font-style:normal;font-size:24px;line-height:1}
+.yardbar span{font-size:11px;font-weight:800;color:#6a4a2a}
+.yardbar button[data-left]:not([data-left=""])::after{content:attr(data-left);position:absolute;top:-7px;right:-6px;background:#ff5d5d;color:#fff;font-size:11px;font-weight:800;border-radius:10px;padding:1px 6px;border:2px solid #fff}
+.yardbar button.spent{filter:saturate(.5);opacity:.85}
+.yhud{position:absolute;left:50%;top:calc(120px + var(--safe-t, 0px));transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:#fffffff0;border-radius:18px;padding:7px 8px 7px 14px;box-shadow:0 4px 14px #0003;z-index:6;white-space:nowrap}
+.yhud b{font-size:14px;color:#6a4a2a}
+.yhud .yh-s{font-size:15px;font-weight:800;color:#e0603a;min-width:70px}
+.yhud .yh-x{border:0;background:#f1e4d8;color:#8a6a50;border-radius:12px;padding:6px 10px;font-size:13px;font-weight:800}
+.ypop{position:absolute;left:0;right:0;top:34%;pointer-events:none;z-index:6;text-align:center}
+.ypop i{position:absolute;left:50%;transform:translateX(-50%);font-style:normal;font-size:24px;font-weight:900;color:#fff;-webkit-text-stroke:2px #ff7f60;text-shadow:0 3px 0 #ff7f60,0 6px 12px #0004;white-space:nowrap;animation:ypop .9s ease-out both}
+.ypop i.big{font-size:34px;-webkit-text-stroke:2.5px #ff5d85;text-shadow:0 4px 0 #ff5d85,0 8px 16px #0004}
+@keyframes ypop{0%{transform:translateX(-50%) scale(.3);opacity:0}18%{transform:translateX(-50%) scale(1.25);opacity:1}32%{transform:translateX(-50%) scale(1)}100%{transform:translate(-50%,-60px) scale(1);opacity:0}}
+.yres{text-align:center}
+.yres-ic{font-size:48px;animation:x2 1.6s infinite}
+.yres h3{margin:4px 0 2px}
+.yres-sc{font-size:14px;color:#8a7a6e;margin:2px 0}
+.yres-coin{font-size:30px;font-weight:900;color:#d99a10;margin:6px 0;display:flex;align-items:center;justify-content:center;gap:6px;animation:gpop .5s .15s both}
+.yres-coin .coin-i{width:26px;height:26px}
+.yres-got{font-size:13.5px;font-weight:800;color:#c0507a;margin:4px 0}
+.yres-fx{font-size:12.5px;color:#5a8a5a;font-weight:700;margin:4px 0}
+.yres small{font-size:11.5px;color:#a89888}
+.yardbar[hidden],.yhud[hidden]{display:none}

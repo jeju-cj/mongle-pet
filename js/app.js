@@ -377,7 +377,56 @@ W.hooks.onSpend = n => coinFx(-n);
 W.hooks.onCoin = n => { coinFx(n); W.buzz(12); persist(true); };
 W.hooks.onMood = () => {};
 W.hooks.onPet = () => hud();
-W.hooks.onPlace = p => { hud(); if (p === 'yard') missionDone('yard'); };
+W.hooks.onPlace = p => { hud(); yardBar(); if (p === 'yard') { missionDone('yard'); if (!G.yardTipSeen) { G.yardTipSeen = 1; persist(); setTimeout(() => showTip('🌳', '마당 놀이 4가지가 생겼어요! 아래 버튼을 눌러 귤 따기·물놀이·보물찾기·원반을 해 보세요. 방보다 보상이 커요', null, '', 9000), 1400); } } };
+// ---------- 마당 놀이: bigger rewards than indoor play, full rewards 3 times a day for each game ----------
+const YARD_FULL = 3;
+const YARD_INFO = {
+  orange: { name: '귤 따기', how: '나무를 톡톡 눌러 흔들고, 떨어지는 귤을 눌러 주워요. 공중에서 잡으면 2배, 황금귤은 5배!' },
+  pool: { name: '물놀이', how: '물을 눌러 첨벙첨벙, 오리를 누르면 폴짝 도망가요. 우리 아이가 오리를 잡으면 점수!' },
+  dig: { name: '보물찾기', how: '흙더미를 누르면 달려가요. 도착하면 여러 번 눌러서 파요. 코인·간식·샴푸·선물 상자가 나와요' },
+  disc: { name: '원반 던지기', how: '잔디를 눌러 원반을 던져요. 빨간 고리가 작아질 때 맞춰 누르면 퍼펙트 캐치!' }
+};
+function yardCount() { const d = today(); if (!G.yardPlays || G.yardPlays.date !== d) G.yardPlays = { date: d, n: {} }; return G.yardPlays.n; }
+function yardBar() {
+  const bar = $('yardbar'); if (!bar) return;
+  const show = W.getPlace() === 'yard' && !W.yardBusy() && G.pet && stageOf(G.pet.week).id !== 'newborn';
+  bar.hidden = !show; if (!show) return;
+  const n = yardCount();
+  bar.querySelectorAll('[data-yp]').forEach(b => { const left = Math.max(0, YARD_FULL - (n[b.dataset.yp] || 0)); b.classList.toggle('spent', !left); b.dataset.left = left ? `${left}` : ''; });
+}
+$('yardbar').querySelectorAll('[data-yp]').forEach(b => b.onclick = () => {
+  W.audio(); W.buzz(10);
+  const k = b.dataset.yp;
+  if (W.isBusy()) { toast('지금 하는 걸 먼저 마쳐요'); return; }
+  if (!W.yardPlay(k)) return;
+  closeSheet(); if (questOpen) toggleQuest(false);
+  showTip(b.querySelector('i').textContent, YARD_INFO[k].how, null, '', 5500);
+});
+W.hooks.onYard = (ev, r) => {
+  if (ev === 'start') { $('yardbar').hidden = true; return; }
+  if (ev !== 'end') return;
+  const n = yardCount(), full = (n[r.kind] || 0) < YARD_FULL, k = full ? 1 : 0.2;
+  if (!r.quit || r.score) n[r.kind] = (n[r.kind] || 0) + 1;
+  let coins = 0; const got = [], fx = {};
+  if (r.kind === 'orange') { coins = Math.min(320, r.score * 9); Object.assign(fx, { bored: 30, agi: 2, str: 1, curious: 1, stress: -6 }); }
+  if (r.kind === 'pool') { coins = Math.min(280, r.score * 35 + r.bonus * 4); Object.assign(fx, { bored: 30, clean: 35, str: 2, brave: 2, stress: -10 }); }
+  if (r.kind === 'dig') { coins = 20; for (const f of r.finds) { if (f.kind === 'coin') coins += f.n; else if (full && f.kind === 'bag') { G.bag[f.id] = (G.bag[f.id] || 0) + f.n; got.push(`${GOODS.find(g => g.id === f.id).name} ${f.n}`); } else if (full && f.kind === 'store') { addGift('마당 보물', `땅속 보물 · ${CATALOG.find(c => c.id === f.id).name}`, [['store', f.id, 1]], true); got.push(`선물 상자(${CATALOG.find(c => c.id === f.id).name}) → 선물함`); } } Object.assign(fx, { bored: 25, curious: 3, smart: 1, stress: -6 }); }
+  if (r.kind === 'disc') { coins = Math.min(300, r.score * 28 + r.perfect * 30); Object.assign(fx, { bored: 35, agi: 3, str: 2, stress: -8 }); }
+  if (!r.score && r.quit) return yardBar();
+  coins = Math.round(coins * k / 5) * 5;
+  const gfx = {}; for (const [a, v] of Object.entries(fx)) gfx[a] = ['bored', 'clean', 'stress'].includes(a) ? v : Math.round(v * k * 10) / 10;
+  sim.applyChoice(G, gfx); G.pet.hidden.bond = Math.min(100, (G.pet.hidden.bond || 0) + (full ? 2 : 0.5));
+  if (coins) { G.coins += coins; coinFx(coins); }
+  persist(true); hud();
+  const statTxt = Object.entries(gfx).filter(([a, v]) => STATS.some(s => s[0] === a) && v > 0).map(([a, v]) => `${STATS.find(s => s[0] === a)[1]} +${v}`).join(' · ');
+  const scoreTxt = r.kind === 'orange' ? `귤 ${r.score}개${r.gold ? ` (황금귤 ${r.gold})` : ''}` : r.kind === 'pool' ? `오리 ${r.score}번 잡기 · 첨벙 ${r.bonus}` : r.kind === 'dig' ? `보물 ${r.finds.length}개` : `원반 ${r.score}/5 잡기${r.perfect ? ` · 퍼펙트 ${r.perfect}` : ''}`;
+  const left = Math.max(0, YARD_FULL - n[r.kind]);
+  setTimeout(async () => {
+    const v = await modal(`<div class="yres"><div class="yres-ic">${{ orange: '🍊', pool: '💦', dig: '🌼', disc: '🥏' }[r.kind]}</div><h3>${YARD_INFO[r.kind].name} 끝!</h3><p class="yres-sc">${esc(scoreTxt)}</p><p class="yres-coin"><i class="coin-i"></i>+${won(coins)}</p>${got.length ? `<p class="yres-got">${got.map(esc).join('<br>')}</p>` : ''}<p class="yres-fx">놀이 가득${r.kind === 'pool' ? ' · 청결 +35' : ''}${statTxt ? ` · ${esc(statTxt)}` : ''}</p><small>${full ? (left ? `오늘 큰 보상 ${left}번 더 받을 수 있어요` : '오늘 큰 보상은 다 받았어요. 내일 다시 커져요') : '오늘 큰 보상은 다 받아서 조금만 받았어요. 내일 다시 커져요'}</small></div>`, [['한 번 더', 'again'], ['닫기', '']]);
+    if (v === 'again' && W.getPlace() === 'yard') { if (W.yardPlay(r.kind)) showTip('🌳', YARD_INFO[r.kind].how, null, '', 4000); return; }
+    yardBar();
+  }, r.kind === 'pool' ? 1200 : 700);
+};
 W.hooks.onSnap = url => openPhoto(url);
 W.hooks.onAutoShot = url => { addAlbum(url, '오늘의 한 컷'); toast('오늘의 한 컷을 앨범에 남겼어요'); };
 W.hooks.onCare = kind => {

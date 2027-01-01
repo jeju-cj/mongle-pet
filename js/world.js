@@ -69,12 +69,14 @@ export function zoomBy(k) { cam.zoom = Math.max(0.5, Math.min(1.7, cam.zoom * k)
 new ResizeObserver(resize).observe(stageEl);
 function updateCamera(dt) {
   const decoMode = mode === 'deco';
-  const gr = (decoMode ? (portrait ? 13.5 : 10.5) : (portrait ? 8.2 : 6.6)) * cam.zoom * (cam.inset > 0 ? 1.12 : 1);
-  const gp = decoMode ? 0.62 : 0.4;
+  const yw = !decoMode && yard; // yard games: pull back so the tree, the pool and the lawn all fit
+  const gr = (decoMode ? (portrait ? 13.5 : 10.5) : yw ? (portrait ? 11.5 : 9) : (portrait ? 8.2 : 6.6)) * (yw ? Math.max(0.85, Math.min(1.15, cam.zoom)) : cam.zoom) * (cam.inset > 0 ? 1.12 : 1);
+  const gp = decoMode ? 0.62 : yw ? 0.58 : 0.4;
   cam.r += (gr - cam.r) * Math.min(1, dt * (drag?.kind === 'pinch' ? 12 : 3));
   cam.pitch += (gp - cam.pitch) * Math.min(1, dt * 3);
   let gx = 0, gy = 0.45, gz = 0;
   if (!decoMode && pet) { const p = pet.root.position; gx = p.x * 0.85; gz = p.z * 0.85; gy = 0.55 * pet.scale + 0.15; }
+  if (yw) { const U = shell.userData, f = yard.kind === 'orange' ? U.tree.position : yard.kind === 'pool' ? U.pool.position : { x: 0, z: 0.3 }, p = pet.root.position; gx = lerp(f.x, p.x, 0.35) * 0.8; gz = lerp(f.z, p.z, 0.35) * 0.8; gy = 0.55; }
   cam.tx += (gx - cam.tx) * Math.min(1, dt * 2.5); cam.ty += (gy - cam.ty) * Math.min(1, dt * 2.5); cam.tz += (gz - cam.tz) * Math.min(1, dt * 2.5);
   const cp = Math.cos(cam.pitch);
   camera.position.set(cam.tx + Math.sin(cam.yaw) * cp * cam.r, cam.ty + Math.sin(cam.pitch) * cam.r, cam.tz + Math.cos(cam.yaw) * cp * cam.r);
@@ -346,6 +348,7 @@ canvas.addEventListener('pointerdown', e => {
     if (f) { openFm(f, true); drag = { kind: 'move', f, moved: false }; sfx.pop(); buzz(8); return; }
     selected = null; markSelected(); closeFm();
   } else {
+    if (yard && yardTap()) { drag = { kind: 'none' }; return; }
     const mk = hitMark();
     if (mk && !(act && (act.kind === 'bath' || act.kind === 'brush'))) { cleanMark(mk); return; }
     const h = hitPet();
@@ -622,6 +625,7 @@ function feedPose(dt, t) {
   a.near = Math.hypot(tx - _mz.x, tz - _mz.z) < 0.1 * S && _mz.y - ty < 0.06 * S; // nose is down in the food
 }
 function updateAct(dt) {
+  if (act.kind === 'yard') return yardStep(dt);
   act.t += dt;
   if (['water', 'snack', 'bath', 'brush'].includes(act.kind)) { act.t -= 0; return updateCare(dt); }
   const P = pet, root = P.root;
@@ -666,6 +670,298 @@ function updateAct(dt) {
   return 0;
 }
 
+// ---------- 마당 놀이: four tap games played in the yard ----------
+// 귤 따기 (shake the tree, grab falling tangerines), 물놀이 (splash in the pool, chase the duck),
+// 보물찾기 (dig up mounds for treasure), 원반 (throw a disc, tap the ring for a perfect catch)
+const leafTex = spriteTex(x => { x.fillStyle = '#5fb86a'; x.beginPath(); x.ellipse(32, 32, 24, 11, 0.6, 0, 7); x.fill(); x.strokeStyle = '#3f8f4a'; x.lineWidth = 3; x.beginPath(); x.moveTo(14, 44); x.lineTo(50, 20); x.stroke(); });
+const splashTex = spriteTex(x => { const g = x.createRadialGradient(26, 24, 2, 32, 32, 28); g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, '#bfeaff'); g.addColorStop(1, 'rgba(120,200,255,0)'); x.fillStyle = g; x.beginPath(); x.arc(32, 32, 28, 0, 7); x.fill(); });
+const dirtTex = spriteTex(x => { x.fillStyle = '#9b6b45'; x.beginPath(); x.arc(30, 34, 18, 0, 7); x.fill(); x.fillStyle = '#7a4f30'; x.beginPath(); x.arc(40, 24, 9, 0, 7); x.fill(); });
+const coinTex = spriteTex(x => { x.fillStyle = '#ffc93c'; x.beginPath(); x.arc(32, 32, 24, 0, 7); x.fill(); x.strokeStyle = '#d99a10'; x.lineWidth = 4; x.beginPath(); x.arc(32, 32, 21, 0, 7); x.stroke(); x.fillStyle = '#fff1b0'; x.beginPath(); x.arc(25, 25, 8, 0, 7); x.fill(); });
+const ringTex = spriteTex(x => { x.strokeStyle = '#ffffff'; x.lineWidth = 6; x.beginPath(); x.arc(32, 32, 26, 0, 7); x.stroke(); x.strokeStyle = '#ff7f60'; x.lineWidth = 3; x.beginPath(); x.arc(32, 32, 26, 0, 7); x.stroke(); });
+const yfx = {
+  hit: k => { tone(480 + k * 70, 980 + k * 90, 0.07, 'square', 0.055); noise(0.04, 0.1, 1800); },
+  thud: () => { tone(150, 55, 0.14, 'sine', 0.32); noise(0.08, 0.22, 280); },
+  rustle: () => { noise(0.16, 0.14, 2400); noise(0.1, 0.1, 900); },
+  splash: () => { noise(0.2, 0.2, 1300); setTimeout(() => noise(0.12, 0.12, 3200), 40); },
+  squeak: () => { tone(1400, 1950, 0.06, 'square', 0.05); setTimeout(() => tone(1950, 1300, 0.07, 'square', 0.05), 70); },
+  whoosh: () => { noise(0.3, 0.09, 700); tone(500, 300, 0.3, 'sine', 0.03); },
+  win: () => [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => tone(f, f * 1.02, 0.13, 'triangle', 0.09), i * 85)),
+  perfect: () => { [880, 1320, 1760].forEach((f, i) => setTimeout(() => tone(f, f * 1.05, 0.1, 'square', 0.05), i * 60)); noise(0.06, 0.15, 3000); }
+};
+export const YARD_GAMES = { orange: 15, pool: 15, dig: 35, disc: 45 };
+let yard = null, yhud = null, ypop = null;
+function yHudEl() {
+  if (yhud) return;
+  yhud = document.createElement('div'); yhud.className = 'yhud'; yhud.hidden = true;
+  yhud.innerHTML = '<b class="yh-t"></b><span class="yh-s"></span><button class="yh-x" aria-label="그만하기">그만</button>';
+  stageEl.appendChild(yhud);
+  yhud.querySelector('.yh-x').onclick = e => { e.stopPropagation(); if (yard) endYard(true); };
+  ypop = document.createElement('div'); ypop.className = 'ypop'; stageEl.appendChild(ypop);
+}
+function yPop(text, big) { // a word that bursts over the yard: 퍼펙트!, 공중 캐치!, 콤보
+  if (!ypop) return;
+  const el = document.createElement('i'); el.textContent = text; if (big) el.className = 'big';
+  ypop.appendChild(el); setTimeout(() => el.remove(), 900);
+}
+const YNAME = { orange: '🍊 귤 따기', pool: '💦 물놀이', dig: '🌼 보물찾기', disc: '🥏 원반 던지기' };
+function yHud() {
+  if (!yhud || !yard) return;
+  const left = Math.max(0, Math.ceil(YARD_GAMES[yard.kind] - yard.t));
+  const s = yard.kind === 'orange' ? `🍊 ${yard.score}${yard.gold ? ` · 황금귤 ${yard.gold}` : ''}` : yard.kind === 'pool' ? `🦆 ${yard.score} · 첨벙 ${yard.bonus}` : yard.kind === 'dig' ? `보물 ${yard.score}/3` : `잡기 ${yard.score}/5${yard.perfect ? ` · 퍼펙트 ${yard.perfect}` : ''}`;
+  yhud.querySelector('.yh-t').textContent = YNAME[yard.kind];
+  yhud.querySelector('.yh-s').textContent = yard.kind === 'dig' || yard.kind === 'disc' ? s : `${s} · ${left}초`;
+}
+// where something sits on the screen, for generous finger-sized hit tests
+const _sp = new THREE.Vector3();
+function screenDist(pos) { _sp.copy(pos).project(camera); const r = canvas.getBoundingClientRect(), a = r.width / r.height; return Math.hypot((_sp.x - ndc.x) * a, _sp.y - ndc.y); }
+function yMesh(m) { m.traverse(o => { o.castShadow = true; }); scene.add(m); yard.objs.push(m); return m; }
+function yDrop(m) { scene.remove(m); yard.objs = yard.objs.filter(x => x !== m); }
+export function yardPlay(kind) {
+  if (place !== 'yard' || act || !pet || pet.newborn || mode !== 'care' || !YARD_GAMES[kind]) return false;
+  yHudEl(); audio();
+  const U = shell.userData;
+  yard = { kind, t: 0, score: 0, bonus: 0, gold: 0, perfect: 0, combo: 0, lastHit: -9, objs: [], items: [], finds: [], cool: 0 };
+  act = { kind: 'yard' }; closeFm(); selected = null; clearProp();
+  yhud.hidden = false; yHud(); buzz([10, 30, 10]); sfx.happy();
+  if (kind === 'orange') { goTo(1.2, -0.9, () => { ai.mode = 'busy'; }, 2.4); say(pet.cat ? '귤 떨어지면 내가 잡을 거다냥!' : '나무를 흔들어 줘! 귤 주울게!', 2600); }
+  if (kind === 'pool') {
+    const P0 = U.pool.position; goTo(P0.x - 0.95, P0.z - 0.2, () => {
+      ai.mode = 'busy'; jumpT = 1;
+      setTimeout(() => { if (!yard) return; pet.root.position.set(P0.x - 0.1, 0, P0.z); ai.mode = 'busy'; ai.then = null; yard.inPool = true; yfx.splash(); buzz(25); burst(new THREE.Vector3(P0.x, 0.3, P0.z), splashTex, 16, 1.2, 0.18); say(pet.cat ? '물이다냥… 그래도 좋아!' : '첨벙첨벙!'); }, 260);
+    }, 2.6);
+  }
+  if (kind === 'dig') {
+    for (let i = 0; i < 3; i++) {
+      let s = null; for (let k = 0; k < 60 && !s; k++) { const c = viewSpot(); if (!yard.objs.some(o => Math.hypot(o.position.x - c.x, o.position.z - c.z) < 0.9)) s = c; }
+      s = s || freeSpot();
+      const g = new THREE.Group(); g.position.set(s.x, 0, s.z);
+      const mound = ball(0x9b6b45, 0.24, 0.1, 0.22); mound.position.y = 0.02; g.add(mound);
+      for (let j = 0; j < 5; j++) { const c = ball(0x7a4f30, 0.04, 0.03, 0.04, { lo: true }); const a = j / 5 * Math.PI * 2; c.position.set(Math.cos(a) * 0.22, 0.02, Math.sin(a) * 0.2); g.add(c); }
+      const sprout = ball(0x6cc070, 0.05, 0.08, 0.02); sprout.position.set(0.02, 0.14, 0); sprout.rotation.z = 0.4; g.add(sprout);
+      g.userData = { mound: true, hp: 4, i }; yMesh(g);
+    }
+    say(pet.cat ? '킁킁… 여기 뭐가 묻혀 있다냥' : '킁킁… 뭔가 묻혀 있어! 흙더미를 눌러 줘', 2800); trick('sniff', 2);
+  }
+  if (kind === 'disc') { yard.throws = 0; say(pet.cat ? '던져 봐라냥!' : '던져 줘! 던져 줘!', 2400); faceTo(camYawForPet(), 1, 1); trick('bow', 1.2); }
+  H0.onYard?.('start', kind);
+  return true;
+}
+function yardTap() { // returns true when the tap was used by the game
+  if (!yard || yard.over) return false;
+  const U = shell.userData, T = yard.t;
+  if (yard.kind === 'orange') {
+    // grab a tangerine: the closest one near the finger (in the air counts double)
+    let best = null, bd = 0.11;
+    for (const o of yard.objs) if (o.userData.fruit && !o.userData.got) { const d = screenDist(o.position); if (d < bd) { bd = d; best = o; } }
+    if (best) {
+      const air = !best.userData.ground;
+      yard.combo = T - yard.lastHit < 1.3 ? yard.combo + 1 : 1; yard.lastHit = T;
+      const gain = (best.userData.gold ? 5 : 1) * (air ? 2 : 1);
+      yard.score += gain; if (best.userData.gold) yard.gold++;
+      yfx.hit(Math.min(8, yard.combo)); buzz(air ? [12, 20, 12] : 12);
+      burst(best.position.clone(), coinTex, best.userData.gold ? 8 : 3, 0.9, 0.14); burst(best.position.clone(), starTex, air ? 5 : 2, 0.8, 0.14);
+      if (best.userData.gold) yPop('황금귤! +5', true); else if (air) yPop('공중 캐치! ×2'); else if (yard.combo >= 3) yPop(`${yard.combo} 콤보`);
+      best.userData.got = 0.001; yHud(); return true;
+    }
+    // shake the tree
+    const tp = U.tree.position, canopy = new THREE.Vector3(tp.x, 1.45, tp.z);
+    if (ray.intersectObject(U.tree, true).length || screenDist(canopy) < 0.2) {
+      if (yard.cool > 0) return true;
+      yard.cool = 0.16; U.tree.userData.shake = 1;
+      yfx.rustle(); buzz(8);
+      burst(canopy.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.2, 0.3)), leafTex, 3, 0.7, 0.16);
+      if (yard.objs.filter(o => o.userData.fruit && !o.userData.got).length < 14) {
+        const gold = Math.random() < 0.09;
+        const f = ball(gold ? 0xffd34d : 0xff9a1f, 0.085, 0.075, 0.085, gold ? { gloss: true, metal: true } : { gloss: true });
+        const lf = ball(0x4f9e5f, 0.04, 0.012, 0.025); lf.position.set(0.02, 0.075, 0); f.add(lf);
+        f.position.set(tp.x + (Math.random() - 0.5) * 1.0, 1.5 + Math.random() * 0.4, tp.z + 0.2 + Math.random() * 0.5);
+        f.userData = { fruit: true, gold, v: new THREE.Vector3((Math.random() - 0.6) * 1.4, 0.6 + Math.random() * 0.8, 0.5 + Math.random() * 1.2), ground: false };
+        yMesh(f);
+      }
+      return true;
+    }
+    return false;
+  }
+  if (yard.kind === 'pool') {
+    if (!yard.inPool) return false;
+    const duck = U.duck, dw = duck.getWorldPosition(new THREE.Vector3());
+    if (screenDist(dw) < 0.12 && !yard.duckHop) {
+      yfx.squeak(); buzz(10);
+      const a = Math.random() * Math.PI * 2, r = 0.15 + Math.random() * 0.3;
+      yard.duckHop = { t: 0, from: duck.position.clone(), to: new THREE.Vector3(Math.cos(a) * r, 0.2, Math.sin(a) * r) };
+      return true;
+    }
+    const h = ray.intersectObject(U.water, false)[0];
+    if (h) {
+      yard.combo = T - yard.lastHit < 0.9 ? yard.combo + 1 : 1; yard.lastHit = T;
+      if (yard.bonus < 20) yard.bonus++;
+      yfx.splash(); buzz(8); burst(h.point.clone().add(new THREE.Vector3(0, 0.05, 0)), splashTex, 7, 0.9, 0.16);
+      jumpT = Math.max(jumpT, 0.5); happyT = 1; attendT = 2;
+      if (yard.combo >= 5 && yard.combo % 5 === 0) yPop(`첨벙 ${yard.combo}!`);
+      yHud(); return true;
+    }
+    return false;
+  }
+  if (yard.kind === 'dig') {
+    let best = null, bd = 0.16;
+    for (const o of yard.objs) if (o.userData.mound && o.userData.hp > 0) { const d = screenDist(o.position); if (d < bd) { bd = d; best = o; } }
+    if (!best) return false;
+    const p = pet.root.position, d = Math.hypot(p.x - best.position.x, p.z - best.position.z);
+    if (yard.digAt !== best || d > 0.5) {
+      yard.digAt = best; const fx = best.position.x, fz = best.position.z;
+      const away = Math.atan2(camera.position.x - fx, camera.position.z - fz);
+      goTo(fx + Math.sin(away) * 0.3, fz + Math.cos(away) * 0.3, () => { ai.mode = 'busy'; if (yard && yard.digAt === best) { faceTo(Math.atan2(fx - pet.root.position.x, fz - pet.root.position.z), 1, 1); say(pet.cat ? '파자냥!' : '여기 파면 돼? 눌러 줘!'); } }, 2.4);
+      buzz(6); sfx.pop(); return true;
+    }
+    if (ai.mode === 'walk') return true;
+    best.userData.hp--; yfx.thud(); buzz([18, 20, 10]);
+    burst(best.position.clone().add(new THREE.Vector3(0, 0.15, 0)), dirtTex, 7, 1.0, 0.15);
+    best.scale.set(1 + (4 - best.userData.hp) * 0.08, Math.max(0.35, best.userData.hp / 4), 1 + (4 - best.userData.hp) * 0.08);
+    jumpT = Math.max(jumpT, 0.6); ai.walk += 2.5; // paws scrabble
+    if (best.userData.hp <= 0) digTreasure(best);
+    return true;
+  }
+  if (yard.kind === 'disc') {
+    const D = yard.disc;
+    if (D && !D.done) { // timing tap while the disc flies: inside the ring window = perfect
+      if (D.tap == null) { D.tap = T - D.t0; buzz(8); }
+      return true;
+    }
+    if (yard.throws >= 5 || (D && !D.caught && D.done && !D.fetched)) return true;
+    const p = new THREE.Vector3(); if (!ray.ray.intersectPlane(floorPlane, p)) return false;
+    const lim = H - 0.2; p.x = Math.max(-lim, Math.min(lim, p.x)); p.z = Math.max(-lim * 0.7, Math.min(lim, p.z));
+    const from = pet.root.position.clone(); if (Math.hypot(p.x - from.x, p.z - from.z) < 1.0) { const a = Math.atan2(p.x - from.x, p.z - from.z) || 0; p.x = Math.max(-lim, Math.min(lim, from.x + Math.sin(a) * 1.6)); p.z = Math.max(-lim * 0.7, Math.min(lim, from.z + Math.cos(a) * 1.6)); }
+    for (let k = 0; k < 20 && blocked(p.x, p.z, 0.2); k++) { p.x *= 0.88; p.z = p.z * 0.88 + 0.05; } // never into the tree or the pool
+    if (yard.discMesh) yDrop(yard.discMesh);
+    const disc = new THREE.Group();
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.035, 28), mat(0xff6f91, { gloss: true })); disc.add(top);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.018, 8, 28), mat(0xffffff)); rim.rotation.x = Math.PI / 2; disc.add(rim);
+    yard.discMesh = yMesh(disc);
+    const dist = Math.hypot(p.x - from.x, p.z - from.z), dur = 1.0 + dist * 0.3;
+    yard.disc = { from: new THREE.Vector3(from.x, 0.5, from.z), to: p.clone(), t0: T, dur, tap: null, done: false };
+    const ring = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, transparent: true, depthWrite: false, opacity: 0 })); ring.position.set(p.x, 0.62, p.z); yMesh(ring); yard.disc.ring = ring;
+    yard.throws++; yfx.whoosh(); buzz(10);
+    goTo(p.x, p.z, null, 4.4); ai.v = 1.6; pet.root.rotation.y = Math.atan2(p.x - from.x, p.z - from.z); yHud(); // off like a shot
+    return true;
+  }
+  return false;
+}
+function digTreasure(m) {
+  const r = Math.random(), i = yard.finds.length;
+  let f;
+  if (r < 0.08) f = { kind: 'store', id: ['tangerine', 'teddy', 'plant'][Math.floor(Math.random() * 3)], n: 1 };
+  else if (r < 0.2) f = { kind: 'bag', id: 'snack', n: 2 };
+  else if (r < 0.3) f = { kind: 'bag', id: 'shampoo', n: 2 };
+  else if (r < 0.38) f = { kind: 'bag', id: 'toyball', n: 1 };
+  else f = { kind: 'coin', n: 30 + Math.floor(Math.random() * 5) * 10 };
+  yard.finds.push(f); yard.score++;
+  const pos = m.position.clone().add(new THREE.Vector3(0, 0.3, 0));
+  yfx.win(); buzz([20, 40, 20, 40, 30]);
+  burst(pos, f.kind === 'coin' ? coinTex : starTex, 12, 1.3, 0.18); burst(pos, dirtTex, 6, 1.1, 0.14);
+  const prize = f.kind === 'coin' ? (() => { const g = new THREE.Group(); for (let k = 0; k < 5; k++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 18), mat(0xffc93c, { metal: true, gloss: true })); c.position.set((k % 3 - 1) * 0.06, k * 0.025, (k % 2) * 0.04); g.add(c); } return g; })()
+    : f.kind === 'store' ? (() => { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.22), mat(0xff8fb1)); g.add(b); const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.05), mat(0xffffff)); r1.position.y = 0.02; g.add(r1); const bw = ball(0xffffff, 0.06, 0.04, 0.03); bw.position.y = 0.13; g.add(bw); return g; })()
+      : ball(f.id === 'snack' ? 0xffb347 : f.id === 'shampoo' ? 0x9fd4ff : 0xff6f6f, 0.1, 0.1, 0.1, { gloss: true });
+  prize.position.copy(m.position); prize.userData = { prize: true, t: 0 }; yMesh(prize);
+  const txt = f.kind === 'coin' ? `${f.n}코인` : f.kind === 'store' ? '선물 상자' : f.id === 'snack' ? '간식' : f.id === 'shampoo' ? '샴푸' : '새 공';
+  yPop(`${txt} 발견!`, true); happyT = 2; say(f.kind === 'store' ? '우와, 상자다!' : '찾았다!');
+  m.userData.mound = false; setTimeout(() => { if (yard && yard.objs.includes(m)) yDrop(m); }, 400);
+  if (yard.score >= 3) setTimeout(() => yard && endYard(), 1600);
+}
+function yardStep(dt) {
+  const Y = yard; if (!Y) { act = null; return 0; }
+  Y.t += dt; Y.cool = Math.max(0, Y.cool - dt);
+  const U = shell.userData;
+  if (U.tree?.userData.shake) { const s = U.tree.userData.shake = Math.max(0, U.tree.userData.shake - dt * 3.5); U.tree.rotation.z = Math.sin(Y.t * 40) * 0.05 * s; U.tree.rotation.x = Math.cos(Y.t * 33) * 0.03 * s; }
+  for (const o of [...Y.objs]) {
+    const u = o.userData;
+    if (u.fruit) {
+      if (u.got) { u.got += dt * 4; const k = Math.min(1, u.got); o.position.y += dt * 1.6; o.scale.setScalar(1 + k * 0.6); o.traverse(c => { if (c.material) { c.material.transparent = true; c.material.opacity = 1 - k; } }); if (k >= 1) yDrop(o); continue; }
+      if (!u.ground) {
+        u.v.y -= 6.5 * dt; o.position.addScaledVector(u.v, dt); o.rotation.x += dt * 6;
+        if (o.position.y < 0.08) { o.position.y = 0.08; if (Math.abs(u.v.y) > 0.9) { u.v.y *= -0.42; u.v.x *= 0.6; u.v.z *= 0.6; tone(300, 200, 0.05, 'sine', 0.06); } else { u.ground = true; } }
+        const lim = H + 0.1; o.position.x = Math.max(-lim, Math.min(lim, o.position.x)); o.position.z = Math.max(-lim, Math.min(lim, o.position.z));
+      }
+    }
+    if (u.prize) { u.t += dt; o.position.y = Math.min(0.45, u.t * 1.6) + Math.sin(u.t * 5) * 0.03; o.rotation.y += dt * 4; if (u.t > 1.3) { burst(o.position.clone(), starTex, 5, 0.8, 0.14); yDrop(o); } }
+  }
+  if (Y.kind === 'orange') {
+    // the pet trots to the nearest tangerine on the grass and picks it up (the player is faster)
+    if (ai.mode !== 'walk' && Y.t > 0.8) {
+      const p = pet.root.position; let best = null, bd = 9;
+      for (const o of Y.objs) if (o.userData.fruit && o.userData.ground && !o.userData.got && !(o.userData.petT && Y.t - o.userData.petT < 3)) { const d = Math.hypot(o.position.x - p.x, o.position.z - p.z); if (d < bd) { bd = d; best = o; } }
+      if (best) { best.userData.petT = Y.t; goTo(best.position.x, best.position.z, () => { ai.mode = 'busy'; if (!yard || best.userData.got) return; best.userData.got = 0.001; yard.score += best.userData.gold ? 5 : 1; if (best.userData.gold) yard.gold++; sfx.chomp(); jumpT = 1; burst(best.position.clone(), coinTex, 2, 0.7, 0.12); yHud(); if (Math.random() < 0.35) say(pet.cat ? '냠!' : '내가 주웠어!'); }, 2.2); }
+    }
+  }
+  if (Y.kind === 'pool' && Y.inPool) {
+    const duck = U.duck, pool = U.pool;
+    if (Y.duckHop) {
+      const h = Y.duckHop; h.t += dt / 0.45; const k = Math.min(1, h.t);
+      duck.position.set(lerp(h.from.x, h.to.x, k), 0.2 + Math.sin(k * Math.PI) * 0.35, lerp(h.from.z, h.to.z, k));
+      if (k >= 1) { Y.duckHop = null; burst(duck.getWorldPosition(new THREE.Vector3()), splashTex, 5, 0.7, 0.12); tone(600, 420, 0.06, 'sine', 0.06); }
+    }
+    const dw = duck.getWorldPosition(new THREE.Vector3()), p = pet.root.position;
+    if (!Y.duckHop) {
+      const d = Math.hypot(dw.x - p.x, dw.z - p.z);
+      if (d < 0.2 && Y.t - (Y.caught || -9) > 0.8) {
+        Y.caught = Y.t; Y.score++; yfx.win(); buzz([15, 30, 15]); jumpT = 1; happyT = 1.5;
+        burst(dw.clone().add(new THREE.Vector3(0, 0.2, 0)), starTex, 8, 1.0, 0.16); burst(dw, splashTex, 8, 1.1, 0.16);
+        yPop('꽉 잡았다!', true); say(pet.cat ? '잡았다냥!' : '잡았다!'); yHud();
+        const a = Math.random() * Math.PI * 2; Y.duckHop = { t: -0.6, from: duck.position.clone(), to: new THREE.Vector3(Math.cos(a) * 0.4, 0.2, Math.sin(a) * 0.4) };
+      } else if (ai.mode !== 'walk') {
+        // paddle after the duck inside the pool
+        const lp = pool.worldToLocal(new THREE.Vector3(dw.x, 0, dw.z)); const r = Math.hypot(lp.x, lp.z), rr = Math.min(r, 0.42);
+        const tx = pool.position.x + (r ? lp.x / r * rr : 0), tz = pool.position.z + (r ? lp.z / r * rr : 0);
+        goTo(tx, tz, () => { ai.mode = 'busy'; }, 1.2);
+      }
+    }
+    if (Math.random() < dt * 3) burst(new THREE.Vector3(p.x + (Math.random() - 0.5) * 0.3, 0.18, p.z + (Math.random() - 0.5) * 0.3), splashTex, 1, 0.3, 0.1);
+  }
+  if (Y.kind === 'disc' && Y.disc) {
+    const D = Y.disc, k = (Y.t - D.t0) / D.dur, disc = Y.discMesh;
+    if (!D.done) {
+      const kk = Math.min(1, k);
+      disc.position.set(lerp(D.from.x, D.to.x, kk), D.from.y + Math.sin(kk * Math.PI) * 1.1 + (0.55 - D.from.y) * kk, lerp(D.from.z, D.to.z, kk));
+      disc.rotation.y += dt * 18; disc.rotation.z = 0.2 * Math.sin(Y.t * 3);
+      const rk = (k - 0.55) / 0.45; // the ring closes in on the catch spot
+      if (D.ring) { D.ring.material.opacity = rk > 0 ? Math.min(1, rk * 3) : 0; const sz = rk > 0 ? lerp(1.2, 0.3, Math.min(1, rk)) : 1.2; D.ring.scale.set(sz, sz, 1); }
+      if (k >= 1) {
+        D.done = true; yDrop(D.ring);
+        const p = pet.root.position, gap = Math.hypot(p.x - D.to.x, p.z - D.to.z), near = gap < 1.0;
+        if (near && gap > 0.05) { p.x = lerp(p.x, D.to.x, 0.8); p.z = lerp(p.z, D.to.z, 0.8); pet.root.rotation.y = Math.atan2(D.to.x - p.x, D.to.z - p.z) || pet.root.rotation.y; } // the last stretch is a flying leap
+        const perfect = near && D.tap != null && Math.abs(D.tap / D.dur - 1) < 0.14;
+        if (near) {
+          D.caught = true; Y.score++; jumpT = 1; happyT = 1.5; ai.walk += 3;
+          if (perfect) { Y.perfect++; yfx.perfect(); buzz([20, 30, 20, 30, 40]); yPop('퍼펙트 캐치!', true); burst(disc.position.clone(), starTex, 14, 1.4, 0.2); }
+          else { yfx.win(); buzz([15, 30, 15]); yPop('잡았다!'); burst(disc.position.clone(), starTex, 6, 1.0, 0.16); }
+          say(perfect ? (pet.cat ? '완벽하다냥!' : '봤어? 완벽해!') : (pet.cat ? '잡았다냥' : '잡았다!'));
+        } else { tone(300, 180, 0.15, 'sine', 0.1); yPop('아깝다!'); disc.position.y = 0.03; goTo(D.to.x, D.to.z, () => { ai.mode = 'busy'; if (yard?.disc === D) D.fetched = true; }, 2.6); say('으앗, 놓쳤다!'); }
+        yHud();
+        if (Y.throws >= 5) setTimeout(() => yard && endYard(), 1800);
+      }
+    }
+    if (D.done && !D.caught && !D.fetched && Y.t - D.t0 - D.dur > 3.5) D.fetched = true; // never stuck waiting for a fetch
+    if (D.done && (D.caught || D.fetched)) { disc.position.copy(pet.head.localToWorld(new THREE.Vector3(0, -pet.dims.headR * 0.5, pet.dims.headR * 1.1))); disc.rotation.set(Math.PI / 2, 0, 0); }
+  }
+  if (Y.kind !== 'dig' && Y.kind !== 'disc' && Y.t >= YARD_GAMES[Y.kind]) endYard();
+  if (Y.t >= YARD_GAMES[Y.kind] + 20) endYard(); // safety
+  if (Math.floor(Y.t * 4) !== Y.hudTick) { Y.hudTick = Math.floor(Y.t * 4); yHud(); }
+  return 0;
+}
+function endYard(quit) {
+  const Y = yard; if (!Y || Y.over) return;
+  Y.over = true; yhud.hidden = true;
+  const U = shell.userData;
+  if (Y.kind === 'pool' && Y.inPool) { const P0 = U.pool.position; pet.root.position.set(P0.x - 1.0, 0, P0.z - 0.1); jumpT = 1; setTimeout(() => { if (!pet) return; trick('scratch', 1.2); burst(pet.root.position.clone().add(new THREE.Vector3(0, 0.4, 0)), splashTex, 18, 1.3, 0.16); noise(0.35, 0.1, 2200); say('부르르르!'); }, 300); }
+  if (U.duck) U.duck.position.set(0.2, 0.2, 0.1);
+  if (U.tree) U.tree.rotation.set(0, 0, 0);
+  for (const o of Y.objs) scene.remove(o);
+  const res = { kind: Y.kind, score: Y.score, bonus: Y.bonus, gold: Y.gold, perfect: Y.perfect, finds: Y.finds, quit: !!quit };
+  yard = null; act = null; ai.mode = 'idle'; ai.t = 2; happyT = 2;
+  if (!quit || res.score) { yfx.win(); burst(pet.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), heartTex, 8, 1.0, 0.2); }
+  H0.onYard?.('end', res);
+}
+export function yardBusy() { return !!yard; }
+
 // ---------- photo mode ----------
 function takePhoto() {
   if (mode !== 'care') return;
@@ -694,6 +990,7 @@ function markSelected() {
 }
 export function setMode(m) {
   if (m !== mode) closeFm();
+  if (m !== 'care' && yard) endYard(true);
   mode = m;
   if (m === 'care') { selected = null; markSelected(); }
   else { clearProp(); act = null; ai.mode = 'idle'; ai.t = 2; }
@@ -907,6 +1204,7 @@ function applyTimeLight() {
 // ---------- yard ----------
 export function goPlace(p) {
   if (place === p) return;
+  if (yard) endYard(true);
   place = p; selected = null; clearProp(); act = null;
   stageEl.dataset.place = p;
   scene.remove(shell); shell = p === 'room' ? buildShell(RM) : buildYard(RM); scene.add(shell);
@@ -1580,3 +1878,10 @@ function stepSound(dt) {
   if (ai.stepAcc > (ai.stepNext || 1)) { ai.stepAcc = 0; ai.stepNext = 0.85 + Math.random() * 0.3; ai.gaitI = ((ai.gaitI || 0) + 1) % 4; pawPat(GAIT[ai.gaitI]); }
 }
 export function petMoodPose() { return { stress: G.pet.hidden.stress, bored: G.pet.needs.bored }; }
+if (location.search.includes('debug')) {
+  // tap a world point as if a finger touched it there (headless tests of the yard games)
+  window.__ytapAt = (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); ndc.set(v.x, v.y); ray.setFromCamera(ndc, camera); return yardTap(); };
+  window.__wstep = sec => { for (let i = 0; i < sec * 30; i++) { if (pet) brain(1 / 30); if (act) updateAct(1 / 30); } };
+  window.__camNow = () => { for (let i = 0; i < 60; i++) updateCamera(0.05); };
+  window.__yard = () => { const U = shell.userData; return { y: yard && { kind: yard.kind, t: yard.t, score: yard.score, objs: yard.objs.map(o => [o.position.x, o.position.y, o.position.z, !!o.userData.fruit, !!o.userData.mound, !!o.userData.ground]) }, tree: U.tree?.position, pool: U.pool?.position, duck: U.duck?.getWorldPosition(new THREE.Vector3()), pet: pet.root.position, busy: ai.mode }; };
+}
