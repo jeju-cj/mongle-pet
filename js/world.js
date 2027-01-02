@@ -725,7 +725,7 @@ export function yardPlay(kind) {
   yhud.hidden = false; yHud(); buzz([10, 30, 10]); sfx.happy();
   if (kind === 'orange') { goTo(1.2, -0.9, () => { ai.mode = 'busy'; }, 2.4); say(pet.cat ? '귤 떨어지면 내가 잡을 거다냥!' : '나무를 흔들어 줘! 귤 주울게!', 2600); }
   if (kind === 'pool') {
-    const P0 = U.pool.position; goTo(P0.x - 0.95, P0.z - 0.2, () => {
+    const P0 = U.pool.position, PR = U.poolR || 0.62; goTo(P0.x - PR - 0.42, P0.z - 0.2, () => {
       ai.mode = 'busy'; jumpT = 1;
       setTimeout(() => { if (!yard) return; pet.root.position.set(P0.x - 0.1, 0, P0.z); ai.mode = 'busy'; ai.then = null; yard.inPool = true; yfx.splash(); buzz(25); burst(new THREE.Vector3(P0.x, 0.3, P0.z), splashTex, 16, 1.2, 0.18); say(pet.cat ? '물이다냥… 그래도 좋아!' : '첨벙첨벙!'); }, 260);
     }, 2.6);
@@ -788,7 +788,7 @@ function yardTap() { // returns true when the tap was used by the game
     if (screenDist(dw) < 0.12 && !yard.duckHop) {
       yfx.squeak(); buzz(10);
       const a = Math.random() * Math.PI * 2, r = 0.15 + Math.random() * 0.3;
-      yard.duckHop = { t: 0, from: duck.position.clone(), to: new THREE.Vector3(Math.cos(a) * r, 0.2, Math.sin(a) * r) };
+      yard.duckHop = { t: 0, from: duck.position.clone(), to: new THREE.Vector3(Math.cos(a) * r * 1.6, U.waterY + 0.04, Math.sin(a) * r * 1.6) };
       return true;
     }
     const h = ray.intersectObject(U.water, false)[0];
@@ -896,7 +896,7 @@ function yardStep(dt) {
     const duck = U.duck, pool = U.pool;
     if (Y.duckHop) {
       const h = Y.duckHop; h.t += dt / 0.45; const k = Math.min(1, h.t);
-      duck.position.set(lerp(h.from.x, h.to.x, k), 0.2 + Math.sin(k * Math.PI) * 0.35, lerp(h.from.z, h.to.z, k));
+      duck.position.set(lerp(h.from.x, h.to.x, k), U.waterY + 0.04 + Math.sin(k * Math.PI) * 0.4, lerp(h.from.z, h.to.z, k));
       if (k >= 1) { Y.duckHop = null; burst(duck.getWorldPosition(new THREE.Vector3()), splashTex, 5, 0.7, 0.12); tone(600, 420, 0.06, 'sine', 0.06); }
     }
     const dw = duck.getWorldPosition(new THREE.Vector3()), p = pet.root.position;
@@ -906,15 +906,15 @@ function yardStep(dt) {
         Y.caught = Y.t; Y.score++; yfx.win(); buzz([15, 30, 15]); jumpT = 1; happyT = 1.5;
         burst(dw.clone().add(new THREE.Vector3(0, 0.2, 0)), starTex, 8, 1.0, 0.16); burst(dw, splashTex, 8, 1.1, 0.16);
         yPop('꽉 잡았다!', true); say(pet.cat ? '잡았다냥!' : '잡았다!'); yHud();
-        const a = Math.random() * Math.PI * 2; Y.duckHop = { t: -0.6, from: duck.position.clone(), to: new THREE.Vector3(Math.cos(a) * 0.4, 0.2, Math.sin(a) * 0.4) };
+        const a = Math.random() * Math.PI * 2; Y.duckHop = { t: -0.6, from: duck.position.clone(), to: new THREE.Vector3(Math.cos(a) * 0.65, U.waterY + 0.04, Math.sin(a) * 0.65) };
       } else if (ai.mode !== 'walk') {
         // paddle after the duck inside the pool
-        const lp = pool.worldToLocal(new THREE.Vector3(dw.x, 0, dw.z)); const r = Math.hypot(lp.x, lp.z), rr = Math.min(r, 0.42);
+        const lp = pool.worldToLocal(new THREE.Vector3(dw.x, 0, dw.z)); const r = Math.hypot(lp.x, lp.z), rr = Math.min(r, (U.poolR || 0.62) - 0.3);
         const tx = pool.position.x + (r ? lp.x / r * rr : 0), tz = pool.position.z + (r ? lp.z / r * rr : 0);
         goTo(tx, tz, () => { ai.mode = 'busy'; }, 1.2);
       }
     }
-    if (Math.random() < dt * 3) burst(new THREE.Vector3(p.x + (Math.random() - 0.5) * 0.3, 0.18, p.z + (Math.random() - 0.5) * 0.3), splashTex, 1, 0.3, 0.1);
+    if (Math.random() < dt * 5) burst(new THREE.Vector3(p.x + (Math.random() - 0.5) * 0.35, U.waterY + 0.02, p.z + (Math.random() - 0.5) * 0.35), splashTex, 1, 0.3, 0.1);
   }
   if (Y.kind === 'disc' && Y.disc) {
     const D = Y.disc, k = (Y.t - D.t0) / D.dur, disc = Y.discMesh;
@@ -951,8 +951,8 @@ function endYard(quit) {
   const Y = yard; if (!Y || Y.over) return;
   Y.over = true; yhud.hidden = true;
   const U = shell.userData;
-  if (Y.kind === 'pool' && Y.inPool) { const P0 = U.pool.position; pet.root.position.set(P0.x - 1.0, 0, P0.z - 0.1); jumpT = 1; setTimeout(() => { if (!pet) return; trick('scratch', 1.2); burst(pet.root.position.clone().add(new THREE.Vector3(0, 0.4, 0)), splashTex, 18, 1.3, 0.16); noise(0.35, 0.1, 2200); say('부르르르!'); }, 300); }
-  if (U.duck) U.duck.position.set(0.2, 0.2, 0.1);
+  if (Y.kind === 'pool' && Y.inPool) { const P0 = U.pool.position; pet.root.position.set(P0.x - (U.poolR || 0.62) - 0.45, 0, P0.z - 0.1); jumpT = 1; setTimeout(() => { if (!pet) return; trick('scratch', 1.2); burst(pet.root.position.clone().add(new THREE.Vector3(0, 0.4, 0)), splashTex, 18, 1.3, 0.16); noise(0.35, 0.1, 2200); say('부르르르!'); }, 300); }
+  if (U.duck) U.duck.position.set(0.3, U.waterY || 0.2, 0.2);
   if (U.tree) U.tree.rotation.set(0, 0, 0);
   for (const o of Y.objs) scene.remove(o);
   const res = { kind: Y.kind, score: Y.score, bonus: Y.bonus, gold: Y.gold, perfect: Y.perfect, finds: Y.finds, quit: !!quit };
@@ -1268,7 +1268,7 @@ function tick() {
   if ((wx.lt = (wx.lt || 0) + dt) > 5) { wx.lt = 0; applyTimeLight(); }
   updatePrecip(dt);
   stepSound(dt);
-  if (shell?.userData.duck) { shell.userData.duck.position.y = 0.2 + Math.sin(wx.t * 2) * 0.02; shell.userData.duck.rotation.y = wx.t * 0.4; }
+  if (shell?.userData.duck) { if (!yard?.duckHop) shell.userData.duck.position.y = (shell.userData.waterY || 0.2) + 0.04 + Math.sin(wx.t * 2) * 0.02; shell.userData.duck.rotation.y = wx.t * 0.4; }
   updateCamera(dt);
   placeRotUi();
   if (!paused) { FUR_LIGHT.value.setRGB(1, 1, 1); renderer.render(scene, camera); }
@@ -1373,7 +1373,7 @@ function animatePet(dt, t, m) {
   const breathe = Math.sin(t * (sleeping ? 1.6 : 2.6)) * (sleeping ? 0.04 : 0.025) * m;
   const bob = 0;
   const onBed = furn.children.some(f => f.userData.def.spot === 'sleep' && Math.hypot(f.position.x - P.root.position.x, f.position.z - P.root.position.z) < 0.4);
-  P.root.position.y = y + bob + (onBed ? 0.12 : 0);
+  P.root.position.y = y + bob + (onBed ? 0.12 : 0) - (yard?.inPool ? 0.2 + Math.sin(t * 3) * 0.02 : 0); // swimming: tummy-deep in the pool
   P.body.scale.set(1 / Math.sqrt(sq), sq * (1 + breathe), 1 / Math.sqrt(sq));
 
   // head
@@ -1455,6 +1455,14 @@ export function initWorld(state) {
 export function refreshRoom() { RM = G.room; scene.remove(shell); shell = place === 'room' ? buildShell(RM) : buildYard(RM); scene.add(shell); rebuildFurniture(); syncMarks(); }
 export function getPlace() { return place; }
 export function isBusy() { return !!act; }
+// 재우기: the pet trots to its bed (or lies down where it is), curls up and sleeps for a while
+export function putToBed() {
+  if (act || !pet || yard) return false;
+  audio(); clearProp(); closeFm();
+  const bed = bedSpot(), sleep = () => { ai.mode = 'sleep'; ai.t = 16; say(pet.cat ? '골골… 잘 자냥' : '하암… 잘 자요', 2200); tone(500, 260, 0.6, 'sine', 0.05); };
+  if (bed) goTo(bed.x, bed.z, sleep, 0.9); else { trick('yawn', 1.6); setTimeout(sleep, 1600); }
+  return true;
+}
 export function _act() { return act; }
 export { say, takePhoto, throwBall, callName, trick, zoomies, audio, sfx, buzz };
 

@@ -422,13 +422,20 @@ export function buildYard(theme) {
   for (const [x, y, z, r] of [[0, 1.45, 0, 0.62], [0.35, 1.25, 0.2, 0.42], [-0.35, 1.3, -0.1, 0.45], [0.1, 1.85, -0.1, 0.42]]) { const c = ball(0x4fa65f, r, r * 0.9, r); c.position.set(x, y, z); tree.add(c); }
   for (const [x, y, z] of [[0.45, 1.5, 0.35], [-0.3, 1.2, 0.38], [0.1, 1.95, 0.32], [-0.55, 1.55, 0.05], [0.6, 1.15, -0.1], [0.25, 1.35, 0.55]]) { const o = ball(0xff9a1f, 0.08, 0.07, 0.08); o.position.set(x, y, z); tree.add(o); }
   g.add(tree);
-  // small pool
-  const pool = new THREE.Group(); pool.position.set(1.6, 0, 1.6);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.12, 14, 40), mat(0x7ec8ff)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.12; rim.castShadow = true; pool.add(rim);
-  const water = new THREE.Mesh(new THREE.CircleGeometry(0.6, 40), new THREE.MeshPhysicalMaterial({ color: 0x8fdcff, roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.85 }));
-  water.rotation.x = -Math.PI / 2; water.position.y = 0.16; noOutline(water); pool.add(water);
-  const duck = ball(0xffd34d, 0.08, 0.07, 0.1); duck.position.set(0.2, 0.2, 0.1); pool.add(duck);
-  g.add(pool); g.userData.water = water; g.userData.duck = duck;
+  // a big round pool: deep enough for the pet to swim in (water up to its tummy)
+  const pool = new THREE.Group(); pool.position.set(1.35, 0, 1.4);
+  const PR = 1.28;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(PR, 0.19, 16, 56), mat(0x7ec8ff)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.2; rim.castShadow = true; pool.add(rim);
+  const rim2 = new THREE.Mesh(new THREE.TorusGeometry(PR + 0.02, 0.07, 10, 56), mat(0xffffff)); rim2.rotation.x = Math.PI / 2; rim2.position.y = 0.38; pool.add(rim2);
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(PR - 0.1, PR - 0.1, 0.34, 48, 1, true), mat(0x5fb8f0)); inner.material.side = THREE.BackSide; inner.position.y = 0.17; noOutline(inner); pool.add(inner);
+  const floor = mesh(new THREE.CircleGeometry(PR - 0.1, 48), 0x4aa8e8, { noShadow: true }); floor.rotation.x = -Math.PI / 2; floor.position.y = 0.012; noOutline(floor); pool.add(floor);
+  const water = new THREE.Mesh(new THREE.CircleGeometry(PR - 0.06, 56), new THREE.MeshPhysicalMaterial({ color: 0x8fdcff, roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.72 }));
+  water.rotation.x = -Math.PI / 2; water.position.y = 0.3; noOutline(water); pool.add(water);
+  const duck = ball(0xffd34d, 0.1, 0.085, 0.12); duck.position.set(0.3, 0.34, 0.2);
+  const beak = ball(0xff8a3d, 0.035, 0.02, 0.04); beak.position.set(0, 0.02, 0.12); duck.add(beak);
+  const dh = ball(0xffd34d, 0.06); dh.position.set(0, 0.08, 0.07); duck.add(dh); pool.add(duck);
+  const tube = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.08, 12, 28), mat(0xff8fa0)); tube.rotation.x = Math.PI / 2; tube.position.set(-0.45, 0.32, -0.35); pool.add(tube);
+  g.add(pool); g.userData.water = water; g.userData.duck = duck; g.userData.waterY = 0.3; g.userData.poolR = PR;
   // flower bed along the fence
   for (let i = 0; i < 9; i++) {
     const x = -H + 0.1, z = -2 + i * 0.45;
@@ -439,6 +446,6 @@ export function buildYard(theme) {
   for (let i = 0; i < 5; i++) { const s = mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.04, 16), 0xd8d2c8, { recv: true }); s.position.set(-1.2 + i * 0.25, 0.02, -2.4 + i * 0.55); noOutline(s); g.add(s); }
   if (LOOK.id === 'C') addOutlines(g, 1.03);
   g.userData.yard = true; g.userData.tree = tree; g.userData.pool = pool;
-  g.userData.obstacles = [{ x: 2.2, z: -1.9, r: 0.55 }, { x: 1.6, z: 1.6, r: 0.75 }];
+  g.userData.obstacles = [{ x: 2.2, z: -1.9, r: 0.55 }, { x: 1.35, z: 1.4, r: 1.45 }];
   return g;
 }

@@ -153,6 +153,7 @@ function runAct(S, a, power = 1, payCoins = false) {
   p.hidden.stress = clamp(stress + (a.stress < 0 ? a.stress * Math.max(0.5, power) : a.stress) + (fail ? 3 : 0) - (a.kind === '활동' && p.gear?.includes('carrier') ? 2 : 0), 0, 100);
   if (a.bond) p.hidden.bond = clamp(p.hidden.bond + a.bond, 0, 100);
   if (a.kind === '쉬기') p.restCount = (p.restCount || 0) + 1;
+  if (a.id === 'nap') p.needs.sleepy = clamp(p.needs.sleepy + 35, 0, 100); // a nap really fills 잠
   if (a.earn) {
     const keyv = a.key ? p.stats[a.key] : 30;
     const c = Math.round((a.earn[0] + (a.earn[1] - a.earn[0]) * clamp(keyv / 80, 0, 1)) * (fail ? 0.4 : 1) * Math.max(0.4, power));
@@ -310,7 +311,8 @@ export function careFx(S, kind) {
     brush: () => { n.clean = clamp(n.clean + 15, 0, 100); p.hidden.bond = clamp(p.hidden.bond + 1, 0, 100); },
     pet: () => { p.hidden.bond = clamp(p.hidden.bond + 0.5, 0, 100); p.hidden.stress = clamp(p.hidden.stress - 1, 0, 100); n.bored = clamp(n.bored + 3, 0, 100); },
     play: () => { n.bored = clamp(n.bored + 25, 0, 100); p.stats.agi = clamp(p.stats.agi + 0.3, 0, 100); p.hidden.weight = clamp(p.hidden.weight - 0.004, 0, 1); },
-    sleep: () => { n.sleepy = clamp(n.sleepy - 0, 0, 100); },
+    sleep: () => { n.sleepy = clamp(n.sleepy + 45, 0, 100); p.hidden.stress = clamp(p.hidden.stress - 3, 0, 100); n.health = clamp((n.health ?? 100) + 3, 0, 100); },
+    nap: () => { n.sleepy = clamp(n.sleepy + 35, 0, 100); },
     medicine: () => { n.health = clamp(n.health + 30, 0, 100); },
     groom: () => { p.hidden.fur = 0.2; }
   }[kind];

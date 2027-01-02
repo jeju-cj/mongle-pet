@@ -73,7 +73,7 @@ function noMoney(need, el) {
 function give(n, why) { if (!n) return; G.coins += n; coinFx(n); if (why) toast(why); persist(); }
 
 // ---------- HUD ----------
-const NEEDS = [['hunger', '배'], ['thirst', '물'], ['clean', '청결'], ['bored', '놀이'], ['sleepy', '잠']];
+const NEEDS = [['hunger', '배'], ['thirst', '물'], ['clean', '청결'], ['bored', '놀이'], ['sleepy', '잠'], ['health', '건강']];
 function hud() {
   const p = G.pet; if (!p) return;
   if (G.gifts) giftChip();
@@ -531,6 +531,7 @@ function careHtml() {
     ${t('train', '손동작 훈련', '', nb)}
     ${t('medicine', '감기약', `${b.medicine}개`, !b.medicine)}
     ${t('cuddle', '토닥토닥', '')}
+    ${t('sleep', '재우기', `잠 ${Math.round(G.pet.needs.sleepy)}%`)}
     ${t('walkbtn', '마당 나가기', G.yardOwned ? '' : '마당이 필요해요')}
   </div>
   <p class="label">놀이터 · 한 판에 몽글 ${MINI_COST} · 오늘 받을 코인 ${Math.max(0, MINI_CAP - (G.day.minigame || 0))}/${MINI_CAP}</p>
@@ -567,6 +568,7 @@ function doCare(id, el) {
   else if (id === 'call') { W.callName(); closeSheet(); }
   else if (id === 'train') { startGestures(); closeSheet(); }
   else if (id === 'medicine') { if (!b.medicine) { toast('가게 마트에서 살 수 있어요'); return; } b.medicine--; sim.careFx(G, 'medicine'); W.say('약 먹고 힘이 나요'); hud(); closeSheet(); }
+  else if (id === 'sleep') { if (p.needs.sleepy >= 92) { toast('아직 안 졸려요. 잠이 줄면 재워 주세요'); return; } if (!W.putToBed()) { toast('지금은 바빠요'); return; } sim.careFx(G, 'sleep'); hud(); closeSheet(); }
   else if (id === 'cuddle') { p.hidden.bond = Math.min(100, p.hidden.bond + 1); p.hidden.stress = Math.max(0, p.hidden.stress - 2); W.trick('belly', 3); closeSheet(); }
   else if (id === 'walkbtn') { if (!G.yardOwned) { toast('가게 > 부동산에서 마당을 열 수 있어요'); return; } W.goPlace(W.getPlace() === 'yard' ? 'room' : 'yard'); closeSheet(); }
   persist();
@@ -1185,6 +1187,7 @@ function pickAsk() {
   if (n.clean < 50) list.push([n.clean, '꼬질꼬질해요, 씻겨 주세요', () => doCare('bath')]);
   if (!nb && n.bored < 55) list.push([n.bored, '심심해요, 놀아 주세요', () => doCare('ball')]);
   if (p.hidden.stress > 60) list.push([100 - p.hidden.stress, '쓰다듬어 주세요', () => hint('머리를 살살 문질러 주세요')]);
+  if (!nb && n.sleepy < 30) list.push([n.sleepy, '졸려요, 재워 주세요', () => doCare('sleep')]);
   if (p.needs.health < 60) list.push([p.needs.health, '몸이 안 좋아요…', () => { if (G.bag.medicine) doCare('medicine'); else { shopTab = 'mart'; openSheet('shop'); } }]);
   if (list.length) { list.sort((a, b) => a[0] - b[0]); return { t: list[0][1], go: list[0][2], urgent: list[0][0] < 30 }; }
   if (sleeping) return null;
