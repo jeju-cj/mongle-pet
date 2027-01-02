@@ -306,10 +306,20 @@ function miniCoins(g, win, r) { // how many game coins one round is worth (norma
   // tuned so one normal round pays about 70–130 coins in every game (AI-vs-AI runs, Dec 29)
   if (g === 'bread') c = r.money / 600 + (win ? 20 : 0);
   else if (g === 'race') c = r.coins * 1.3 + (r.fin ? 10 : 0) + (win ? 25 : 0);
-  else if (g === 'sky') c = r.score / 2600 + (win ? 15 : 0);
+  else if (g === 'sky') c = 20 + 25 * Math.max(0, (r.stage || 1) - 1) + (win ? 15 : 0); // by how far they flew
   else if (g === 'run') c = r.coins / 6 + r.dist / 15 + (win ? 15 : 0);
   else c = r.score / 25 + (win ? 20 : 0);
   return Math.max(0, Math.min(MINI_GAME_CAP, Math.round(c || 0)));
+}
+// a long game played far: a progress bonus on top, outside the daily limit (비행대: stage 4 and up, and clearing all 10 stages)
+function miniBonus(g, win, r) {
+  const b = { coins: 0, lines: [] };
+  if (g === 'sky') {
+    const st = r.stage || 1;
+    if (st >= 4) { const c = (st - 3) * 30; b.coins += c; b.lines.push(`${st}스테이지까지 +${c}`); }
+    if (r.cleared) { b.coins += 200; b.lines.push('끝판 클리어 +200'); if (!G.miniClears?.sky) { G.miniClears = { ...(G.miniClears || {}), sky: 1 }; b.coins += 300; b.lines.push('첫 클리어 기념 +300'); } }
+  }
+  return b;
 }
 function petDesc(p = G.pet) { // what the 3D scenes need to build our pet
   return { sp: p.sp, breed: p.breed, coat: p.coat, eye: p.eye, g: growthOf(p.week), weight: p.hidden.weight, outfit: p === G.pet ? G.wardrobe.wearing : {}, old: p.week > 364 ? Math.min(1, (p.week - 364) / 200) : 0 };
@@ -346,12 +356,13 @@ addEventListener('message', e => {
     if (mg < MINI_COST) { miniPost({ t: 'deny', why: `몽글이 ${MINI_COST - mg} 모자라요. ${sim.mongleWait(p, MINI_COST)}분쯤 뒤면 차요` }); return; }
     p.mongle.v -= MINI_COST; persist(); miniPost({ t: 'start' });
   } else if (d.t === 'done') {
-    const raw = d.raw || {}, want = miniCoins(d.g, !!d.win, raw), left = Math.max(0, MINI_CAP - (G.day.minigame || 0)), got = Math.min(want, left);
-    G.coins += got; G.day.minigame = (G.day.minigame || 0) + got;
+    const raw = d.raw || {}, want = miniCoins(d.g, !!d.win, raw), left = Math.max(0, MINI_CAP - (G.day.minigame || 0)), base = Math.min(want, left);
+    const bonus = miniBonus(d.g, !!d.win, raw), got = base + bonus.coins;
+    G.coins += got; G.day.minigame = (G.day.minigame || 0) + base;
     p.needs.bored = Math.min(100, p.needs.bored + 25); p.hidden.bond = Math.min(100, p.hidden.bond + 1); p.hidden.stress = Math.max(0, p.hidden.stress - 3);
     persist(true); showCoins();
     const leftNow = Math.max(0, MINI_CAP - G.day.minigame);
-    miniPost({ t: 'paid', coins: got, note: got < want ? `오늘 놀이터 코인을 다 받았어요. 내일 또 받아요` : `오늘 더 받을 수 있는 코인 ${leftNow} · 몽글 ${sim.mongleNow(p)}` });
+    miniPost({ t: 'paid', coins: got, note: (bonus.lines.length ? `${bonus.lines.join(' · ')} (하루 한도와 따로) · ` : '') + (base < want ? `오늘 놀이터 기본 코인은 다 받았어요` : `오늘 더 받을 수 있는 코인 ${leftNow} · 몽글 ${sim.mongleNow(p)}`) });
   } else if (d.t === 'close') closeMini();
 });
 // attendance stamp card (7 days)

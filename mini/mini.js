@@ -122,7 +122,7 @@
   function raw() { // 이번 판에서 번 것 (코인 계산은 몽글펫이 해요)
     if (G.id === 'bread') return { money: s.sh[0].money, served: s.sh[0].served };
     if (G.id === 'race') return { coins: s.pl[0].coins, fin: s.pl[0].fin ? 1 : 0 };
-    if (G.id === 'sky') return { score: s.pl[0].sc || 0, stage: s.stage };
+    if (G.id === 'sky') return { score: s.pl[0].sc || 0, stage: s.stage, cleared: s.cleared ? 1 : 0 };
     return { score: s.pl[0].sc, best: s.pl[0].best };
   }
   function endMatch(r) {

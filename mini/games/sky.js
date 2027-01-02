@@ -343,7 +343,7 @@
       s.clear -= DT;
       if (s.clear <= 0) {
         if (s.stage < NST) nextStage(s);
-        else { s.pl.forEach(function (o) { o.sc += o.lives * 5000 + o.bombs * 1000; }); endGame(s, '10 스테이지를 모두 지켰어요!'); }
+        else { s.cleared = 1; s.pl.forEach(function (o) { o.sc += o.lives * 5000 + o.bombs * 1000; }); endGame(s, '10 스테이지를 모두 지켰어요!'); }
       }
     } else s.st += DT;
     while (s.wi < s.waves.length && s.waves[s.wi].at <= s.st) {
